@@ -1,4 +1,12 @@
-import type { CoverTextAlign, CoverTextFont, CoverTextKey, CoverTypography } from '../types/exam';
+import type {
+  CoverExtraText,
+  CoverExtraTextPosition,
+  CoverTextAlign,
+  CoverTextFont,
+  CoverTextKey,
+  CoverTextStyle,
+  CoverTypography,
+} from '../types/exam';
 
 export const DEFAULT_STOP_MESSAGE = 'No continúe más hasta que se le indique.';
 
@@ -178,6 +186,60 @@ export function mergeCoverTypography(
     subtitle: { ...base.subtitle, ...(partial.subtitle ?? {}) },
     instructions: { ...base.instructions, ...(partial.instructions ?? {}) },
   };
+}
+
+export const COVER_EXTRA_TEXT_POSITIONS: Array<{ id: CoverExtraTextPosition; label: string }> = [
+  { id: 'header', label: 'Encabezado' },
+  { id: 'after-institution', label: 'Bajo institución' },
+  { id: 'footer', label: 'Pie de portada' },
+];
+
+export function createDefaultExtraTextStyle(): CoverTextStyle {
+  return {
+    font: 'serif',
+    sizePt: 11,
+    align: 'left',
+    bold: false,
+  };
+}
+
+export function normalizeCoverExtraTexts(raw?: unknown): CoverExtraText[] {
+  if (!Array.isArray(raw)) return [];
+  const validFonts = new Set<CoverTextFont>(COVER_FONT_OPTIONS.map((o) => o.id));
+  const validAligns = new Set<CoverTextAlign>(['left', 'center', 'right']);
+  const validPositions = new Set<CoverExtraTextPosition>(['header', 'after-institution', 'footer']);
+  const baseStyle = createDefaultExtraTextStyle();
+
+  const out: CoverExtraText[] = [];
+  raw.forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const obj = item as Partial<CoverExtraText>;
+    const rawStyle = (obj.style ?? {}) as Partial<CoverTextStyle>;
+    const sizeNum = Number(rawStyle.sizePt);
+    const sizePt = Number.isFinite(sizeNum) ? Math.max(6, Math.min(100, sizeNum)) : baseStyle.sizePt;
+    const font = validFonts.has(rawStyle.font as CoverTextFont)
+      ? (rawStyle.font as CoverTextFont)
+      : baseStyle.font;
+    const align = validAligns.has(rawStyle.align as CoverTextAlign)
+      ? (rawStyle.align as CoverTextAlign)
+      : baseStyle.align;
+    const position = validPositions.has(obj.position as CoverExtraTextPosition)
+      ? (obj.position as CoverExtraTextPosition)
+      : 'after-institution';
+
+    out.push({
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : `extra_${idx + 1}`,
+      text: typeof obj.text === 'string' ? obj.text : '',
+      style: {
+        font,
+        sizePt,
+        align,
+        bold: Boolean(rawStyle.bold),
+      },
+      position,
+    });
+  });
+  return out;
 }
 
 export function fontFamilyCssFor(font: CoverTextFont): string {

@@ -8,6 +8,7 @@ import {
   DEFAULT_STOP_MESSAGE,
   getCoverFontOption,
   mergeCoverTypography,
+  normalizeCoverExtraTexts,
   pdfFontFor,
 } from './coverStyle';
 import { astToPlainText } from './mathAst';
@@ -41,7 +42,8 @@ function drawCoverTextBlock(
   boxLeft: number,
   boxWidth: number,
   topY: number,
-  lineHeightFactor: number
+  lineHeightFactor: number,
+  measureOnly = false
 ): number {
   const fontOpt = getCoverFontOption(font);
   const anchorX =
@@ -81,6 +83,9 @@ function drawCoverTextBlock(
           lines.push(cur);
         }
 
+        if (measureOnly) {
+          return lines.length * sizePt * PT_TO_MM * lineHeightFactor;
+        }
         const linePx = pxFont * lineHeightFactor;
         const padX = Math.ceil(pxFont * 0.12);
         const padY = Math.ceil(pxFont * 0.25);
@@ -137,7 +142,9 @@ function drawCoverTextBlock(
   doc.setFontSize(sizePt);
   doc.setTextColor(colorRgb[0], colorRgb[1], colorRgb[2]);
   const lines = doc.splitTextToSize(text, boxWidth);
-  doc.text(lines, anchorX, topY + sizePt * PT_TO_MM * 0.78, { align });
+  if (!measureOnly) {
+    doc.text(lines, anchorX, topY + sizePt * PT_TO_MM * 0.78, { align });
+  }
   return lines.length * sizePt * PT_TO_MM * lineHeightFactor;
 }
 
@@ -421,26 +428,31 @@ function drawCoverPage(
   };
 
   const typo = mergeCoverTypography(cover.typography);
+  const extraTexts = normalizeCoverExtraTexts(cover.extraTexts);
+  const headerExtras = extraTexts.filter((t) => t.position === 'header' && t.text.trim());
+  const afterInstExtras = extraTexts.filter(
+    (t) => t.position === 'after-institution' && t.text.trim()
+  );
+  const footerExtras = extraTexts.filter((t) => t.position === 'footer' && t.text.trim());
 
-  if (cover.institution.trim()) {
+  for (const item of headerExtras) {
     y = ensureReadableHeaderY(y);
     const box = headerBoxFor(y);
-    const instStyle = typo.institution;
     const h = drawCoverTextBlock(
       doc,
-      cover.institution.trim().toUpperCase(),
-      instStyle.font,
-      instStyle.sizePt,
-      instStyle.align,
-      instStyle.bold ? 'bold' : 'normal',
+      item.text.trim(),
+      item.style.font,
+      item.style.sizePt,
+      item.style.align,
+      item.style.bold ? 'bold' : 'normal',
       false,
-      [82, 82, 91],
+      [63, 63, 70],
       box.left,
       box.width,
       y,
-      1.22
+      1.24
     );
-    y += h + 2.5;
+    y += h + 2;
   }
 
   y = ensureReadableHeaderY(y);
@@ -481,6 +493,47 @@ function drawCoverPage(
       1.2
     );
     y += subH + 2;
+  }
+
+  if (cover.institution.trim()) {
+    y = ensureReadableHeaderY(y);
+    const box = headerBoxFor(y);
+    const instStyle = typo.institution;
+    const h = drawCoverTextBlock(
+      doc,
+      cover.institution.trim().toUpperCase(),
+      instStyle.font,
+      instStyle.sizePt,
+      instStyle.align,
+      instStyle.bold ? 'bold' : 'normal',
+      false,
+      [82, 82, 91],
+      box.left,
+      box.width,
+      y,
+      1.22
+    );
+    y += h + 2.5;
+  }
+
+  for (const item of afterInstExtras) {
+    y = ensureReadableHeaderY(y);
+    const box = headerBoxFor(y);
+    const h = drawCoverTextBlock(
+      doc,
+      item.text.trim(),
+      item.style.font,
+      item.style.sizePt,
+      item.style.align,
+      item.style.bold ? 'bold' : 'normal',
+      false,
+      [63, 63, 70],
+      box.left,
+      box.width,
+      y,
+      1.24
+    );
+    y += h + 2;
   }
 
   // Clear any remaining logo/badge float height before full-width metadata grid
@@ -571,6 +624,46 @@ function drawCoverPage(
       y,
       1.32
     );
+  }
+
+  // Optional footer extra texts stacked cleanly above the discreet footer row
+  if (footerExtras.length > 0) {
+    const heights = footerExtras.map((item) =>
+      drawCoverTextBlock(
+        doc,
+        item.text.trim(),
+        item.style.font,
+        item.style.sizePt,
+        item.style.align,
+        item.style.bold ? 'bold' : 'normal',
+        false,
+        [63, 63, 70],
+        margin,
+        innerW,
+        0,
+        1.24,
+        true
+      )
+    );
+    const totalH = heights.reduce((acc, h) => acc + h, 0) + Math.max(0, heights.length - 1) * 2;
+    let fy = pageH - 22 - totalH;
+    footerExtras.forEach((item, idx) => {
+      drawCoverTextBlock(
+        doc,
+        item.text.trim(),
+        item.style.font,
+        item.style.sizePt,
+        item.style.align,
+        item.style.bold ? 'bold' : 'normal',
+        false,
+        [63, 63, 70],
+        margin,
+        innerW,
+        fy,
+        1.24
+      );
+      fy += heights[idx] + 2;
+    });
   }
 
   // Discreet 5-character exam ID code always printed on the cover footer

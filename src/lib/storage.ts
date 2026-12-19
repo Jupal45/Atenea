@@ -1,5 +1,9 @@
 import type { CoverConfig, Exam, Question } from '../types/exam';
-import { createDefaultCoverTypography, mergeCoverTypography } from './coverStyle';
+import {
+  createDefaultCoverTypography,
+  mergeCoverTypography,
+  normalizeCoverExtraTexts,
+} from './coverStyle';
 import { generateRandomSeed } from './prng';
 
 const GALLERY_STORAGE_KEY = 'apeironite.exams.v1';
@@ -24,6 +28,7 @@ export function createBlankCover(): CoverConfig {
       'Lee con atención cada reactivo antes de responder. Rellena por completo el alveolo correspondiente en la hoja de respuestas utilizando lápiz o bolígrafo oscuro.',
     style: 'minimal',
     typography: createDefaultCoverTypography(),
+    extraTexts: [],
     logos: [],
     logoDataUrl: null,
     studentFields: [
@@ -108,6 +113,7 @@ export function normalizeExam(exam: Exam): Exam {
       ...exam.cover,
       logos,
       typography: mergeCoverTypography(exam.cover?.typography),
+      extraTexts: normalizeCoverExtraTexts(exam.cover?.extraTexts),
     },
     exportSettings: { ...exam.exportSettings, versionCount, examsPerFolder },
   };

@@ -1,5 +1,10 @@
 import type { CoverConfig } from '../types/exam';
-import { alignClassFor, fontFamilyCssFor, mergeCoverTypography } from '../lib/coverStyle';
+import {
+  alignClassFor,
+  fontFamilyCssFor,
+  mergeCoverTypography,
+  normalizeCoverExtraTexts,
+} from '../lib/coverStyle';
 import { CoverFloatLogo, CoverLogoRow, getWrappableSingleLogo } from './CoverLogoRow';
 
 interface TemplateMiniCoverProps {
@@ -13,6 +18,12 @@ interface TemplateMiniCoverProps {
  */
 export function TemplateMiniCover({ cover, className = '' }: TemplateMiniCoverProps) {
   const typography = mergeCoverTypography(cover.typography);
+  const extraTexts = normalizeCoverExtraTexts(cover.extraTexts);
+  const headerExtraTexts = extraTexts.filter((t) => t.position === 'header' && t.text.trim());
+  const afterInstExtraTexts = extraTexts.filter(
+    (t) => t.position === 'after-institution' && t.text.trim()
+  );
+  const footerExtraTexts = extraTexts.filter((t) => t.position === 'footer' && t.text.trim());
   const wrappableLogo = getWrappableSingleLogo(cover.logos);
   const mmToPx = (mm: number) => Math.max(8, Math.round(mm * 0.56));
   const activeFields = cover.studentFields.filter((f) => f.enabled).slice(0, 3);
@@ -49,23 +60,24 @@ export function TemplateMiniCover({ cover, className = '' }: TemplateMiniCoverPr
             />
           )}
 
-          {cover.institution.trim() && (
+          {headerExtraTexts.map((item) => (
             <p
+              key={item.id}
+              data-cover-extra="header"
               style={{
-                fontSize: `${Math.max(4.5, Math.min(8, typography.institution.sizePt * 0.34)).toFixed(1)}px`,
-                fontFamily: fontFamilyCssFor(typography.institution.font),
+                fontSize: `${Math.max(4, Math.min(7.5, item.style.sizePt * 0.34)).toFixed(1)}px`,
+                fontFamily: fontFamilyCssFor(item.style.font),
               }}
               className={`${
-                typography.institution.bold ? 'font-bold' : 'font-normal'
-              } tracking-[0.08em] text-[#52525B] uppercase line-clamp-1 mb-0.5 ${alignClassFor(
-                typography.institution.align
-              )}`}
+                item.style.bold ? 'font-bold' : 'font-normal'
+              } text-[#52525B] line-clamp-1 mb-0.5 ${alignClassFor(item.style.align)}`}
             >
-              {cover.institution}
+              {item.text}
             </p>
-          )}
+          ))}
 
           <p
+            data-cover-role="title"
             style={{
               fontSize: `${Math.max(7.5, Math.min(14, typography.title.sizePt * 0.33)).toFixed(1)}px`,
               fontFamily: fontFamilyCssFor(typography.title.font),
@@ -81,6 +93,7 @@ export function TemplateMiniCover({ cover, className = '' }: TemplateMiniCoverPr
 
           {cover.subtitle.trim() && (
             <p
+              data-cover-role="subtitle"
               style={{
                 fontSize: `${Math.max(4.5, Math.min(8.5, typography.subtitle.sizePt * 0.34)).toFixed(1)}px`,
                 fontFamily: fontFamilyCssFor(typography.subtitle.font),
@@ -94,6 +107,39 @@ export function TemplateMiniCover({ cover, className = '' }: TemplateMiniCoverPr
               {cover.subtitle}
             </p>
           )}
+
+          {cover.institution.trim() && (
+            <p
+              data-cover-role="institution"
+              style={{
+                fontSize: `${Math.max(4.5, Math.min(8, typography.institution.sizePt * 0.34)).toFixed(1)}px`,
+                fontFamily: fontFamilyCssFor(typography.institution.font),
+              }}
+              className={`mt-0.5 ${
+                typography.institution.bold ? 'font-bold' : 'font-normal'
+              } tracking-[0.08em] text-[#52525B] uppercase line-clamp-1 ${alignClassFor(
+                typography.institution.align
+              )}`}
+            >
+              {cover.institution}
+            </p>
+          )}
+
+          {afterInstExtraTexts.map((item) => (
+            <p
+              key={item.id}
+              data-cover-extra="after-institution"
+              style={{
+                fontSize: `${Math.max(4, Math.min(7.5, item.style.sizePt * 0.34)).toFixed(1)}px`,
+                fontFamily: fontFamilyCssFor(item.style.font),
+              }}
+              className={`mt-0.5 ${
+                item.style.bold ? 'font-bold' : 'font-normal'
+              } text-[#52525B] line-clamp-1 ${alignClassFor(item.style.align)}`}
+            >
+              {item.text}
+            </p>
+          ))}
         </div>
 
         {/* Subtle metadata lines echoing the real cover grid */}
@@ -122,13 +168,26 @@ export function TemplateMiniCover({ cover, className = '' }: TemplateMiniCoverPr
         )}
       </div>
 
-      <div
-        className={`pt-2 flex items-center justify-between text-[4px] text-[#A1A1AA] font-mono ${
-          cover.style === 'editorial' ? 'pl-1.5' : ''
-        }`}
-      >
-        <span>Pág. 1</span>
-        <span>Atenea</span>
+      <div className={`pt-2 space-y-0.5 ${cover.style === 'editorial' ? 'pl-1.5' : ''}`}>
+        {footerExtraTexts.map((item) => (
+          <p
+            key={item.id}
+            data-cover-extra="footer"
+            style={{
+              fontSize: `${Math.max(4, Math.min(7.5, item.style.sizePt * 0.34)).toFixed(1)}px`,
+              fontFamily: fontFamilyCssFor(item.style.font),
+            }}
+            className={`${
+              item.style.bold ? 'font-bold' : 'font-normal'
+            } text-[#52525B] line-clamp-1 ${alignClassFor(item.style.align)}`}
+          >
+            {item.text}
+          </p>
+        ))}
+        <div className="flex items-center justify-between text-[4px] text-[#A1A1AA] font-mono">
+          <span>Pág. 1</span>
+          <span>Atenea</span>
+        </div>
       </div>
     </div>
   );

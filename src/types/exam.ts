@@ -164,6 +164,15 @@ export interface CoverFieldConfig {
   enabled: boolean;
 }
 
+export type CoverExtraTextPosition = 'header' | 'after-institution' | 'footer';
+
+export interface CoverExtraText {
+  id: string;
+  text: string;
+  style: CoverTextStyle;
+  position: CoverExtraTextPosition;
+}
+
 export interface CoverConfig {
   institution: string;
   title: string;
@@ -176,6 +185,8 @@ export interface CoverConfig {
   style: CoverStyle;
   /** Per-element typography (font, size in pt, alignment) */
   typography: CoverTypography;
+  /** Optional custom extra text blocks placed on the cover */
+  extraTexts?: CoverExtraText[];
   /** Legacy single logo field kept optional only for migration */
   logoDataUrl?: string | null;
   logos: CoverLogo[];

@@ -6,6 +6,7 @@ import {
   alignClassFor,
   fontFamilyCssFor,
   mergeCoverTypography,
+  normalizeCoverExtraTexts,
 } from '../lib/coverStyle';
 import { computeBubbleSheetLayout } from '../lib/bubbleLayout';
 import { paginateQuestionsIntoPages } from '../lib/pagination';
@@ -38,6 +39,12 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
   const logos: CoverLogo[] = exam.cover.logos ?? [];
 
   const typography = mergeCoverTypography(exam.cover.typography);
+  const extraTexts = normalizeCoverExtraTexts(exam.cover.extraTexts);
+  const headerExtraTexts = extraTexts.filter((t) => t.position === 'header' && t.text.trim());
+  const afterInstExtraTexts = extraTexts.filter(
+    (t) => t.position === 'after-institution' && t.text.trim()
+  );
+  const footerExtraTexts = extraTexts.filter((t) => t.position === 'footer' && t.text.trim());
   const totalPoints = exam.questions.reduce((acc, q) => acc + (q.points || 0), 0);
   const activeFields = exam.cover.studentFields.filter((f) => f.enabled);
 
@@ -200,22 +207,26 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
                       </div>
                     )}
 
-                    {exam.cover.institution && (
+                    {headerExtraTexts.map((item) => (
                       <p
+                        key={item.id}
+                        data-cover-extra="header"
                         style={{
-                          fontSize: `${Math.round(typography.institution.sizePt * 1.15)}px`,
-                          fontFamily: fontFamilyCssFor(typography.institution.font),
+                          fontSize: `${Math.round(item.style.sizePt * 1.15)}px`,
+                          fontFamily: fontFamilyCssFor(item.style.font),
                         }}
                         className={`${
-                          typography.institution.bold ? 'font-bold' : 'font-normal'
-                        } uppercase tracking-[0.12em] text-[#52525B] break-words mb-2 ${alignClassFor(
-                          typography.institution.align
+                          item.style.bold ? 'font-bold' : 'font-normal'
+                        } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words mb-2 ${alignClassFor(
+                          item.style.align
                         )}`}
                       >
-                        {exam.cover.institution}
+                        {item.text}
                       </p>
-                    )}
+                    ))}
+
                     <h2
+                      data-cover-role="title"
                       style={{
                         fontSize: `${Math.round(typography.title.sizePt * 1.15)}px`,
                         fontFamily: fontFamilyCssFor(typography.title.font),
@@ -230,6 +241,7 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
                     </h2>
                     {exam.cover.subtitle && (
                       <p
+                        data-cover-role="subtitle"
                         style={{
                           fontSize: `${Math.round(typography.subtitle.sizePt * 1.15)}px`,
                           fontFamily: fontFamilyCssFor(typography.subtitle.font),
@@ -243,6 +255,39 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
                         {exam.cover.subtitle}
                       </p>
                     )}
+                    {exam.cover.institution && (
+                      <p
+                        data-cover-role="institution"
+                        style={{
+                          fontSize: `${Math.round(typography.institution.sizePt * 1.15)}px`,
+                          fontFamily: fontFamilyCssFor(typography.institution.font),
+                        }}
+                        className={`mt-2 ${
+                          typography.institution.bold ? 'font-bold' : 'font-normal'
+                        } uppercase tracking-[0.12em] text-[#52525B] break-words ${alignClassFor(
+                          typography.institution.align
+                        )}`}
+                      >
+                        {exam.cover.institution}
+                      </p>
+                    )}
+                    {afterInstExtraTexts.map((item) => (
+                      <p
+                        key={item.id}
+                        data-cover-extra="after-institution"
+                        style={{
+                          fontSize: `${Math.round(item.style.sizePt * 1.15)}px`,
+                          fontFamily: fontFamilyCssFor(item.style.font),
+                        }}
+                        className={`mt-2 ${
+                          item.style.bold ? 'font-bold' : 'font-normal'
+                        } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words ${alignClassFor(
+                          item.style.align
+                        )}`}
+                      >
+                        {item.text}
+                      </p>
+                    ))}
                   </div>
                 </>
               );
@@ -306,15 +351,34 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
             )}
           </div>
 
-          <div
-            className={`relative pt-6 border-t border-[#F0F0F2] flex items-center justify-between text-[11px] text-[#71717A] ${
-              exam.cover.style === 'editorial' ? 'pl-3' : ''
-            }`}
-          >
-            <span>La hoja de respuestas (alveolos) está en la página 2.</span>
-            <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
-              ID: {current.uniqueCode} · Página 1
-            </span>
+          <div className={`relative pt-4 space-y-3 ${exam.cover.style === 'editorial' ? 'pl-3' : ''}`}>
+            {footerExtraTexts.length > 0 && (
+              <div className="space-y-1.5">
+                {footerExtraTexts.map((item) => (
+                  <p
+                    key={item.id}
+                    data-cover-extra="footer"
+                    style={{
+                      fontSize: `${Math.round(item.style.sizePt * 1.15)}px`,
+                      fontFamily: fontFamilyCssFor(item.style.font),
+                    }}
+                    className={`${
+                      item.style.bold ? 'font-bold' : 'font-normal'
+                    } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words ${alignClassFor(
+                      item.style.align
+                    )}`}
+                  >
+                    {item.text}
+                  </p>
+                ))}
+              </div>
+            )}
+            <div className="pt-3 border-t border-[#F0F0F2] flex items-center justify-between text-[11px] text-[#71717A]">
+              <span>La hoja de respuestas (alveolos) está en la página 2.</span>
+              <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
+                ID: {current.uniqueCode} · Página 1
+              </span>
+            </div>
           </div>
         </div>
       )}

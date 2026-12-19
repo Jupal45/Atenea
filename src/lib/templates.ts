@@ -7,7 +7,11 @@ import type {
   Template,
   TemplateKind,
 } from '../types/exam';
-import { createDefaultCoverTypography, mergeCoverTypography } from './coverStyle';
+import {
+  createDefaultCoverTypography,
+  mergeCoverTypography,
+  normalizeCoverExtraTexts,
+} from './coverStyle';
 import { createBlankCover, createBlankExam, createBlankQuestion } from './storage';
 import {
   createDerivativeNode,
@@ -41,6 +45,7 @@ function normalizeCover(cover?: Partial<CoverConfig> | null): CoverConfig {
       ? deepClone(cover.studentFields)
       : base.studentFields,
     typography: mergeCoverTypography(cover?.typography),
+    extraTexts: normalizeCoverExtraTexts(cover?.extraTexts),
   };
   return merged;
 }

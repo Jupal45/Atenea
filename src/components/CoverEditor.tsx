@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, BookmarkPlus, Plus, Trash2 } from 'lucide-react';
 import type {
   CoverConfig,
+  CoverExtraText,
+  CoverExtraTextPosition,
   CoverLogo,
   CoverStyle,
   CoverTextAlign,
@@ -14,11 +16,14 @@ import type {
 import {
   alignClassFor,
   computeLogoBoxMm,
+  COVER_EXTRA_TEXT_POSITIONS,
   COVER_FONT_GROUPS,
   COVER_FONT_OPTIONS,
   COVER_TEXT_META,
+  createDefaultExtraTextStyle,
   fontFamilyCssFor,
   mergeCoverTypography,
+  normalizeCoverExtraTexts,
 } from '../lib/coverStyle';
 import { CoverFloatLogo, CoverLogoRow, getWrappableSingleLogo } from './CoverLogoRow';
 
@@ -40,7 +45,14 @@ function makeLogoId(): string {
   return `logo_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-const TEXT_KEYS: CoverTextKey[] = ['institution', 'title', 'subtitle', 'instructions'];
+function makeExtraTextId(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return `extra_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `extra_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const TEXT_KEYS: CoverTextKey[] = ['title', 'subtitle', 'institution', 'instructions'];
 
 export function CoverEditor({
   cover,
@@ -56,6 +68,12 @@ export function CoverEditor({
   const [activeTextKey, setActiveTextKey] = useState<CoverTextKey>('title');
 
   const typography = mergeCoverTypography(cover.typography);
+  const extraTexts = normalizeCoverExtraTexts(cover.extraTexts);
+  const headerExtraTexts = extraTexts.filter((t) => t.position === 'header' && t.text.trim());
+  const afterInstExtraTexts = extraTexts.filter(
+    (t) => t.position === 'after-institution' && t.text.trim()
+  );
+  const footerExtraTexts = extraTexts.filter((t) => t.position === 'footer' && t.text.trim());
 
   const update = <K extends keyof CoverConfig>(key: K, value: CoverConfig[K]) => {
     onChange({ ...cover, [key]: value });
@@ -66,6 +84,39 @@ export function CoverEditor({
       ...typography,
       [key]: { ...typography[key], ...patch },
     });
+  };
+
+  const addExtraText = () => {
+    const next: CoverExtraText = {
+      id: makeExtraTextId(),
+      text: '',
+      style: createDefaultExtraTextStyle(),
+      position: 'after-institution',
+    };
+    update('extraTexts', [...extraTexts, next]);
+  };
+
+  const updateExtraText = (id: string, patch: Partial<CoverExtraText>) => {
+    update(
+      'extraTexts',
+      extraTexts.map((item) => (item.id === id ? { ...item, ...patch } : item))
+    );
+  };
+
+  const updateExtraTextStyle = (id: string, patch: Partial<CoverTextStyle>) => {
+    update(
+      'extraTexts',
+      extraTexts.map((item) =>
+        item.id === id ? { ...item, style: { ...item.style, ...patch } } : item
+      )
+    );
+  };
+
+  const removeExtraText = (id: string) => {
+    update(
+      'extraTexts',
+      extraTexts.filter((item) => item.id !== id)
+    );
   };
 
   const handleLogosUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -234,19 +285,6 @@ export function CoverEditor({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="cover-inst" className="block text-xs font-medium text-[#52525B] mb-1.5">
-                Institución / Escuela
-              </label>
-              <input
-                id="cover-inst"
-                type="text"
-                value={cover.institution}
-                onChange={(e) => update('institution', e.target.value)}
-                placeholder="Ej. Facultad de Ciencias"
-                className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
-              />
-            </div>
-            <div>
               <label htmlFor="cover-sub" className="block text-xs font-medium text-[#52525B] mb-1.5">
                 Materia / Subtítulo
               </label>
@@ -256,6 +294,19 @@ export function CoverEditor({
                 value={cover.subtitle}
                 onChange={(e) => update('subtitle', e.target.value)}
                 placeholder="Ej. Álgebra y fracciones"
+                className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="cover-inst" className="block text-xs font-medium text-[#52525B] mb-1.5">
+                Institución / Facultad
+              </label>
+              <input
+                id="cover-inst"
+                type="text"
+                value={cover.institution}
+                onChange={(e) => update('institution', e.target.value)}
+                placeholder="Ej. Facultad de Ciencias"
                 className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
               />
             </div>
@@ -496,6 +547,222 @@ export function CoverEditor({
                 </div>
               );
             })()}
+          </div>
+
+          {/* Extra custom texts on the cover */}
+          <div className="pt-4 border-t border-[#E4E4E7] space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <span className="block text-xs font-medium text-[#52525B]">
+                  Textos extra en la portada ({extraTexts.length})
+                </span>
+                <span className="text-xs text-[#71717A]">
+                  Agrega notas, ciclo escolar, avisos o leyendas personalizadas
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={addExtraText}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Agregar texto</span>
+              </button>
+            </div>
+
+            {extraTexts.length > 0 && (
+              <div className="space-y-3">
+                {extraTexts.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    data-extra-text-card={item.id}
+                    className="bg-white border border-[#E4E4E7] p-3.5 space-y-3"
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0">
+                        <label
+                          htmlFor={`extra-text-${item.id}`}
+                          className="block text-[11px] font-medium text-[#52525B] mb-1"
+                        >
+                          Texto extra {idx + 1}
+                        </label>
+                        <textarea
+                          id={`extra-text-${item.id}`}
+                          rows={2}
+                          value={item.text}
+                          onChange={(e) => updateExtraText(item.id, { text: e.target.value })}
+                          placeholder="Ej. Ciclo escolar 2026-2 · Turno matutino"
+                          className="w-full bg-white border border-[#D4D4D8] px-2.5 py-2 text-sm leading-snug"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeExtraText(item.id)}
+                        aria-label={`Quitar texto extra ${idx + 1}`}
+                        className="mt-5 p-1.5 text-[#71717A] hover:text-[#B91C1C] shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor={`extra-pos-${item.id}`}
+                          className="block text-[11px] font-medium text-[#52525B] mb-1"
+                        >
+                          Ubicación
+                        </label>
+                        <select
+                          id={`extra-pos-${item.id}`}
+                          value={item.position}
+                          onChange={(e) =>
+                            updateExtraText(item.id, {
+                              position: e.target.value as CoverExtraTextPosition,
+                            })
+                          }
+                          className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-xs text-[#18181B]"
+                        >
+                          {COVER_EXTRA_TEXT_POSITIONS.map((pos) => (
+                            <option key={pos.id} value={pos.id}>
+                              {pos.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor={`extra-font-${item.id}`}
+                          className="block text-[11px] font-medium text-[#52525B] mb-1"
+                        >
+                          Tipografía
+                        </label>
+                        <select
+                          id={`extra-font-${item.id}`}
+                          value={item.style.font}
+                          onChange={(e) =>
+                            updateExtraTextStyle(item.id, {
+                              font: e.target.value as CoverTextFont,
+                            })
+                          }
+                          style={{ fontFamily: fontFamilyCssFor(item.style.font) }}
+                          className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-xs text-[#18181B]"
+                        >
+                          {COVER_FONT_GROUPS.map((group) => (
+                            <optgroup key={group} label={group}>
+                              {COVER_FONT_OPTIONS.filter((opt) => opt.group === group).map(
+                                (opt) => (
+                                  <option
+                                    key={opt.id}
+                                    value={opt.id}
+                                    style={{ fontFamily: opt.cssFamily }}
+                                  >
+                                    {opt.label}
+                                  </option>
+                                )
+                              )}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div>
+                        <span className="block text-[11px] font-medium text-[#52525B] mb-1">
+                          Alineación y estilo
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex-1 flex items-center gap-1 p-0.5 bg-[#F4F4F5] border border-[#E4E4E7] h-9">
+                            {(
+                              [
+                                ['left', 'Izq.', AlignLeft],
+                                ['center', 'Centro', AlignCenter],
+                                ['right', 'Der.', AlignRight],
+                              ] as Array<[CoverTextAlign, string, typeof AlignLeft]>
+                            ).map(([alignId, label, Icon]) => (
+                              <button
+                                key={alignId}
+                                type="button"
+                                onClick={() => updateExtraTextStyle(item.id, { align: alignId })}
+                                className={`flex-1 h-full inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
+                                  item.style.align === alignId
+                                    ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
+                                    : 'text-[#52525B] hover:text-[#18181B]'
+                                }`}
+                              >
+                                <Icon className="w-3.5 h-3.5" />
+                                <span>{label}</span>
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateExtraTextStyle(item.id, { bold: !item.style.bold })
+                            }
+                            aria-pressed={Boolean(item.style.bold)}
+                            aria-label={`Negrita para texto extra ${idx + 1}`}
+                            title="Negrita"
+                            className={`h-9 w-9 shrink-0 inline-flex items-center justify-center border transition-colors ${
+                              item.style.bold
+                                ? 'bg-[#1D3557] text-white border-[#1D3557]'
+                                : 'bg-white text-[#52525B] border-[#D4D4D8] hover:text-[#18181B]'
+                            }`}
+                          >
+                            <Bold className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                          <label
+                            htmlFor={`extra-size-${item.id}`}
+                            className="font-medium text-[#52525B]"
+                          >
+                            Tamaño
+                          </label>
+                          <div className="inline-flex items-center gap-1">
+                            <input
+                              id={`extra-size-num-${item.id}`}
+                              type="number"
+                              min={6}
+                              max={100}
+                              step={0.5}
+                              value={item.style.sizePt}
+                              onChange={(e) => {
+                                const raw = Number(e.target.value);
+                                if (Number.isFinite(raw)) {
+                                  updateExtraTextStyle(item.id, {
+                                    sizePt: Math.max(6, Math.min(100, raw)),
+                                  });
+                                }
+                              }}
+                              className="w-16 h-7 bg-white border border-[#D4D4D8] px-1.5 text-xs font-mono tabular-nums text-right text-[#18181B]"
+                            />
+                            <span className="font-mono text-[#71717A]">pt</span>
+                          </div>
+                        </div>
+                        <input
+                          id={`extra-size-${item.id}`}
+                          type="range"
+                          min={6}
+                          max={100}
+                          step={0.5}
+                          value={item.style.sizePt}
+                          onChange={(e) =>
+                            updateExtraTextStyle(item.id, { sizePt: Number(e.target.value) })
+                          }
+                          className="w-full accent-[#1D3557]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Multiple Logos Section */}
@@ -762,23 +1029,26 @@ export function CoverEditor({
                       </div>
                     )}
 
-                    {cover.institution.trim() && (
+                    {headerExtraTexts.map((item) => (
                       <p
+                        key={item.id}
+                        data-cover-extra="header"
                         style={{
-                          fontSize: `${(typography.institution.sizePt * 0.72).toFixed(1)}px`,
-                          fontFamily: fontFamilyCssFor(typography.institution.font),
+                          fontSize: `${(item.style.sizePt * 0.76).toFixed(1)}px`,
+                          fontFamily: fontFamilyCssFor(item.style.font),
                         }}
                         className={`${
-                          typography.institution.bold ? 'font-bold' : 'font-normal'
-                        } tracking-[0.08em] text-[#52525B] uppercase break-words mb-1.5 ${alignClassFor(
-                          typography.institution.align
+                          item.style.bold ? 'font-bold' : 'font-normal'
+                        } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words mb-1.5 ${alignClassFor(
+                          item.style.align
                         )}`}
                       >
-                        {cover.institution}
+                        {item.text}
                       </p>
-                    )}
+                    ))}
 
                     <h3
+                      data-cover-role="title"
                       style={{
                         fontSize: `${(typography.title.sizePt * 0.76).toFixed(1)}px`,
                         fontFamily: fontFamilyCssFor(typography.title.font),
@@ -793,6 +1063,7 @@ export function CoverEditor({
                     </h3>
                     {cover.subtitle.trim() && (
                       <p
+                        data-cover-role="subtitle"
                         style={{
                           fontSize: `${(typography.subtitle.sizePt * 0.76).toFixed(1)}px`,
                           fontFamily: fontFamilyCssFor(typography.subtitle.font),
@@ -806,6 +1077,41 @@ export function CoverEditor({
                         {cover.subtitle}
                       </p>
                     )}
+
+                    {cover.institution.trim() && (
+                      <p
+                        data-cover-role="institution"
+                        style={{
+                          fontSize: `${(typography.institution.sizePt * 0.72).toFixed(1)}px`,
+                          fontFamily: fontFamilyCssFor(typography.institution.font),
+                        }}
+                        className={`mt-1.5 ${
+                          typography.institution.bold ? 'font-bold' : 'font-normal'
+                        } tracking-[0.08em] text-[#52525B] uppercase break-words ${alignClassFor(
+                          typography.institution.align
+                        )}`}
+                      >
+                        {cover.institution}
+                      </p>
+                    )}
+
+                    {afterInstExtraTexts.map((item) => (
+                      <p
+                        key={item.id}
+                        data-cover-extra="after-institution"
+                        style={{
+                          fontSize: `${(item.style.sizePt * 0.76).toFixed(1)}px`,
+                          fontFamily: fontFamilyCssFor(item.style.font),
+                        }}
+                        className={`mt-1.5 ${
+                          item.style.bold ? 'font-bold' : 'font-normal'
+                        } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words ${alignClassFor(
+                          item.style.align
+                        )}`}
+                      >
+                        {item.text}
+                      </p>
+                    ))}
                   </div>
                 </>
               );
@@ -877,15 +1183,34 @@ export function CoverEditor({
             )}
           </div>
 
-          <div
-            className={`pt-4 flex items-center justify-between gap-2 text-[8px] text-[#A1A1AA] ${
-              cover.style === 'editorial' ? 'pl-2' : ''
-            }`}
-          >
-            <span>La hoja de respuestas (alveolos) está en la página 2.</span>
-            <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
-              ID: {previewCode} · Atenea
-            </span>
+          <div className={`pt-4 space-y-2 ${cover.style === 'editorial' ? 'pl-2' : ''}`}>
+            {footerExtraTexts.length > 0 && (
+              <div className="space-y-1">
+                {footerExtraTexts.map((item) => (
+                  <p
+                    key={item.id}
+                    data-cover-extra="footer"
+                    style={{
+                      fontSize: `${(item.style.sizePt * 0.76).toFixed(1)}px`,
+                      fontFamily: fontFamilyCssFor(item.style.font),
+                    }}
+                    className={`${
+                      item.style.bold ? 'font-bold' : 'font-normal'
+                    } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words ${alignClassFor(
+                      item.style.align
+                    )}`}
+                  >
+                    {item.text}
+                  </p>
+                ))}
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 text-[8px] text-[#A1A1AA]">
+              <span>La hoja de respuestas (alveolos) está en la página 2.</span>
+              <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
+                ID: {previewCode} · Atenea
+              </span>
+            </div>
           </div>
         </div>
       </div>

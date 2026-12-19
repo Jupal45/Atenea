@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBlankExam, createBlankQuestion } from './storage';
+import { createBlankCover, createBlankExam, createBlankQuestion, normalizeExam } from './storage';
 import { createFractionNode } from './mathAst';
 import { generateExamVersions } from './mathEngine';
 import {
@@ -137,4 +137,40 @@ test('profile backup round-trips saved templates and handles legacy backups with
   if (parsedLegacy.ok) {
     assert.deepEqual(parsedLegacy.backup.templates, []);
   }
+});
+
+test('cover extraTexts default cleanly, migrate legacy exams, and deep-clone through templates', () => {
+  assert.deepEqual(createBlankCover().extraTexts, []);
+
+  // Legacy exam without extraTexts field
+  const legacyExam = createBlankExam();
+  delete legacyExam.cover.extraTexts;
+  const normalized = normalizeExam(legacyExam);
+  assert.deepEqual(normalized.cover.extraTexts, []);
+
+  // Exam with extraTexts round-tripped through template & instantiation
+  const exam = createBlankExam();
+  exam.cover.extraTexts = [
+    {
+      id: 'ex_1',
+      text: 'Sin calculadora',
+      position: 'footer',
+      style: { font: 'mono', sizePt: 10, align: 'center', bold: true },
+    },
+  ];
+  const tpl = createTemplateFromExam(exam, 'Con nota al pie', '', 'cover');
+  const inst = instantiateExamFromTemplate(tpl);
+  assert.equal(inst.cover.extraTexts?.length, 1);
+  assert.equal(inst.cover.extraTexts?.[0].text, 'Sin calculadora');
+
+  // Mutating instantiated exam must not mutate template
+  if (inst.cover.extraTexts) {
+    inst.cover.extraTexts[0].text = 'Editado';
+  }
+  assert.equal(tpl.cover.extraTexts?.[0].text, 'Sin calculadora');
+
+  // Applying cover template carries its extraTexts onto target exam
+  const target = createBlankExam();
+  const applied = applyCoverTemplateToExam(target, tpl);
+  assert.equal(applied.cover.extraTexts?.[0].text, 'Sin calculadora');
 });
