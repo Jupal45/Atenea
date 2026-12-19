@@ -1,0 +1,978 @@
+import type { jsPDF } from 'jspdf';
+import type { MathNode } from '../types/exam';
+
+export interface MathBox {
+  width: number;
+  ascent: number;
+  descent: number;
+}
+
+const PT_TO_MM = 0.352778;
+
+function setSerif(doc: jsPDF, sizePt: number, italic = false, bold = false) {
+  const style = bold && italic ? 'bolditalic' : bold ? 'bold' : italic ? 'italic' : 'normal';
+  doc.setFont('times', style);
+  doc.setFontSize(sizePt);
+}
+
+function measureText(doc: jsPDF, text: string, sizePt: number, italic = false): number {
+  setSerif(doc, sizePt, italic);
+  return doc.getTextWidth(text);
+}
+
+interface GlyphImage {
+  dataUrl: string;
+  widthMm: number;
+  heightMm: number;
+}
+
+const glyphCache = new Map<string, GlyphImage | null>();
+
+function isNonAsciiGlyph(sym: string): boolean {
+  return /[^\x00-\x7F]/.test(sym);
+}
+
+function renderUnicodeGlyph(sym: string, sizePt: number, italic = true): GlyphImage | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${sym}::${sizePt.toFixed(1)}::${italic ? 1 : 0}`;
+  if (glyphCache.has(key)) return glyphCache.get(key)!;
+
+  try {
+    const scale = 6; // ~432 DPI crisp print output
+    const pxFont = sizePt * scale;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      glyphCache.set(key, null);
+      return null;
+    }
+    const fontStyle = italic ? 'italic ' : '';
+    const fontSpec = `${fontStyle}${pxFont}px "Source Serif 4", "Times New Roman", "DejaVu Serif", Georgia, serif`;
+    ctx.font = fontSpec;
+    const metrics = ctx.measureText(sym);
+    const pad = Math.ceil(pxFont * 0.2);
+    const widthPx = Math.max(10, Math.ceil(metrics.width) + pad * 2);
+    const heightPx = Math.ceil(pxFont * 1.48);
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+
+    ctx.font = fontSpec;
+    ctx.fillStyle = '#18181B';
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'center';
+    ctx.fillText(sym, widthPx / 2, Math.round(pxFont * 1.08));
+
+    const dataUrl = canvas.toDataURL('image/png');
+    const res: GlyphImage = {
+      dataUrl,
+      widthMm: (widthPx / scale) * PT_TO_MM,
+      heightMm: (heightPx / scale) * PT_TO_MM,
+    };
+    glyphCache.set(key, res);
+    return res;
+  } catch {
+    glyphCache.set(key, null);
+    return null;
+  }
+}
+
+// Symbols drawn with clean vector primitives so printed PDFs never show missing glyphs
+const VECTOR_SYMBOLS = new Set([
+  '−',
+  '−',
+  '-',
+  '+',
+  '×',
+  '·',
+  '=',
+  '≠',
+  '<',
+  '>',
+  '≤',
+  '≥',
+  '±',
+  '≈',
+  '→',
+  '⇒',
+  '⇔',
+  '∞',
+  'π',
+  '∂',
+  '∈',
+  '∉',
+  '∪',
+  '∩',
+  '∅',
+  '∀',
+  '∃',
+  '°',
+]);
+
+function symbolWidth(sym: string, em: number): number {
+  switch (sym) {
+    case '·':
+    case '°':
+      return em * 0.45;
+    case '∞':
+    case '→':
+    case '⇒':
+    case '⇔':
+      return em * 0.95;
+    case 'π':
+    case '∂':
+      return em * 0.72;
+    case '+':
+    case '−':
+    case '-':
+    case '×':
+    case '=':
+    case '≠':
+    case '<':
+    case '>':
+    case '≤':
+    case '≥':
+    case '±':
+    case '≈':
+      return em * 0.85;
+    default:
+      return em * 0.8;
+  }
+}
+
+function drawVectorSymbol(
+  doc: jsPDF,
+  sym: string,
+  x: number,
+  baselineY: number,
+  em: number
+): void {
+  const w = symbolWidth(sym, em);
+  const cx = x + w / 2;
+  const cy = baselineY - em * 0.3;
+  const r = em * 0.28;
+  doc.setLineWidth(Math.max(0.18, em * 0.055));
+  doc.setDrawColor(24, 24, 27);
+  doc.setLineCap('round');
+  doc.setLineJoin('round');
+
+  switch (sym) {
+    case '−':
+    case '-':
+      doc.line(cx - r, cy, cx + r, cy);
+      return;
+    case '+':
+      doc.line(cx - r, cy, cx + r, cy);
+      doc.line(cx, cy - r, cx, cy + r);
+      return;
+    case '×':
+      doc.line(cx - r * 0.78, cy - r * 0.78, cx + r * 0.78, cy + r * 0.78);
+      doc.line(cx - r * 0.78, cy + r * 0.78, cx + r * 0.78, cy - r * 0.78);
+      return;
+    case '·':
+      doc.setFillColor(24, 24, 27);
+      doc.circle(cx, cy, Math.max(0.28, em * 0.075), 'F');
+      return;
+    case '°':
+      doc.circle(cx, baselineY - em * 0.62, em * 0.1, 'S');
+      return;
+    case '=':
+      doc.line(cx - r, cy - r * 0.36, cx + r, cy - r * 0.36);
+      doc.line(cx - r, cy + r * 0.36, cx + r, cy + r * 0.36);
+      return;
+    case '≠':
+      doc.line(cx - r, cy - r * 0.36, cx + r, cy - r * 0.36);
+      doc.line(cx - r, cy + r * 0.36, cx + r, cy + r * 0.36);
+      doc.line(cx - r * 0.55, cy + r * 0.9, cx + r * 0.55, cy - r * 0.9);
+      return;
+    case '<':
+      doc.line(cx + r * 0.85, cy - r * 0.85, cx - r * 0.8, cy);
+      doc.line(cx - r * 0.8, cy, cx + r * 0.85, cy + r * 0.85);
+      return;
+    case '>':
+      doc.line(cx - r * 0.85, cy - r * 0.85, cx + r * 0.8, cy);
+      doc.line(cx + r * 0.8, cy, cx - r * 0.85, cy + r * 0.85);
+      return;
+    case '≤':
+      doc.line(cx + r * 0.85, cy - r * 0.95, cx - r * 0.8, cy - r * 0.15);
+      doc.line(cx - r * 0.8, cy - r * 0.15, cx + r * 0.85, cy + r * 0.5);
+      doc.line(cx - r * 0.85, cy + r * 0.95, cx + r * 0.85, cy + r * 0.95);
+      return;
+    case '≥':
+      doc.line(cx - r * 0.85, cy - r * 0.95, cx + r * 0.8, cy - r * 0.15);
+      doc.line(cx + r * 0.8, cy - r * 0.15, cx - r * 0.85, cy + r * 0.5);
+      doc.line(cx - r * 0.85, cy + r * 0.95, cx + r * 0.85, cy + r * 0.95);
+      return;
+    case '±':
+      doc.line(cx - r * 0.85, cy - r * 0.25, cx + r * 0.85, cy - r * 0.25);
+      doc.line(cx, cy - r * 1.0, cx, cy + r * 0.5);
+      doc.line(cx - r * 0.85, cy + r * 0.95, cx + r * 0.85, cy + r * 0.95);
+      return;
+    case '≈':
+      doc.lines(
+        [
+          [r * 0.5, -r * 0.3],
+          [r * 0.5, r * 0.3],
+          [r * 0.5, -r * 0.3],
+        ],
+        cx - r * 0.75,
+        cy - r * 0.2
+      );
+      doc.lines(
+        [
+          [r * 0.5, -r * 0.3],
+          [r * 0.5, r * 0.3],
+          [r * 0.5, -r * 0.3],
+        ],
+        cx - r * 0.75,
+        cy + r * 0.45
+      );
+      return;
+    case '→':
+      doc.line(cx - r * 1.15, cy, cx + r * 1.05, cy);
+      doc.line(cx + r * 0.45, cy - r * 0.6, cx + r * 1.05, cy);
+      doc.line(cx + r * 0.45, cy + r * 0.6, cx + r * 1.05, cy);
+      return;
+    case '⇒':
+      doc.line(cx - r * 1.1, cy - r * 0.28, cx + r * 0.8, cy - r * 0.28);
+      doc.line(cx - r * 1.1, cy + r * 0.28, cx + r * 0.8, cy + r * 0.28);
+      doc.line(cx + r * 0.35, cy - r * 0.72, cx + r * 1.05, cy);
+      doc.line(cx + r * 0.35, cy + r * 0.72, cx + r * 1.05, cy);
+      return;
+    case '⇔':
+      doc.line(cx - r * 0.85, cy - r * 0.28, cx + r * 0.85, cy - r * 0.28);
+      doc.line(cx - r * 0.85, cy + r * 0.28, cx + r * 0.85, cy + r * 0.28);
+      doc.line(cx + r * 0.4, cy - r * 0.7, cx + r * 1.08, cy);
+      doc.line(cx + r * 0.4, cy + r * 0.7, cx + r * 1.08, cy);
+      doc.line(cx - r * 0.4, cy - r * 0.7, cx - r * 1.08, cy);
+      doc.line(cx - r * 0.4, cy + r * 0.7, cx - r * 1.08, cy);
+      return;
+    case '∞':
+      doc.ellipse(cx - r * 0.56, cy, r * 0.56, r * 0.42, 'S');
+      doc.ellipse(cx + r * 0.56, cy, r * 0.56, r * 0.42, 'S');
+      return;
+    case 'π':
+      doc.line(cx - r * 0.85, cy - r * 0.55, cx + r * 0.9, cy - r * 0.55);
+      doc.line(cx - r * 0.35, cy - r * 0.55, cx - r * 0.45, cy + r * 0.85);
+      doc.line(cx + r * 0.35, cy - r * 0.55, cx + r * 0.4, cy + r * 0.85);
+      return;
+    case '∂':
+      setSerif(doc, em / PT_TO_MM, true);
+      doc.text('d', x + w * 0.15, baselineY);
+      return;
+    case '∈':
+    case '∉':
+      doc.lines(
+        [
+          [-r * 0.9, 0],
+          [-r * 0.55, r * 0.65],
+          [r * 0.55, r * 0.65],
+          [r * 0.9, 0],
+        ],
+        cx + r * 0.5,
+        cy - r * 0.65
+      );
+      doc.line(cx - r * 0.55, cy, cx + r * 0.55, cy);
+      if (sym === '∉') doc.line(cx - r * 0.5, cy + r * 0.9, cx + r * 0.5, cy - r * 0.9);
+      return;
+    case '∪':
+      doc.line(cx - r * 0.65, cy - r * 0.7, cx - r * 0.65, cy + r * 0.3);
+      doc.line(cx + r * 0.65, cy - r * 0.7, cx + r * 0.65, cy + r * 0.3);
+      doc.lines(
+        [
+          [r * 0.35, r * 0.45],
+          [r * 0.6, 0],
+          [r * 0.35, -r * 0.45],
+        ],
+        cx - r * 0.65,
+        cy + r * 0.3
+      );
+      return;
+    case '∩':
+      doc.line(cx - r * 0.65, cy + r * 0.75, cx - r * 0.65, cy - r * 0.25);
+      doc.line(cx + r * 0.65, cy + r * 0.75, cx + r * 0.65, cy - r * 0.25);
+      doc.lines(
+        [
+          [r * 0.35, -r * 0.45],
+          [r * 0.6, 0],
+          [r * 0.35, r * 0.45],
+        ],
+        cx - r * 0.65,
+        cy - r * 0.25
+      );
+      return;
+    case '∅':
+      doc.circle(cx, cy, r * 0.68, 'S');
+      doc.line(cx - r * 0.72, cy + r * 0.78, cx + r * 0.72, cy - r * 0.78);
+      return;
+    case '∀':
+      doc.line(cx - r * 0.7, cy - r * 0.85, cx, cy + r * 0.85);
+      doc.line(cx + r * 0.7, cy - r * 0.85, cx, cy + r * 0.85);
+      doc.line(cx - r * 0.45, cy - r * 0.1, cx + r * 0.45, cy - r * 0.1);
+      return;
+    case '∃':
+      doc.line(cx - r * 0.6, cy - r * 0.8, cx + r * 0.6, cy - r * 0.8);
+      doc.line(cx + r * 0.6, cy - r * 0.8, cx + r * 0.6, cy + r * 0.8);
+      doc.line(cx - r * 0.6, cy, cx + r * 0.6, cy);
+      doc.line(cx - r * 0.6, cy + r * 0.8, cx + r * 0.6, cy + r * 0.8);
+      return;
+    default:
+      setSerif(doc, em / PT_TO_MM, false);
+      doc.text(sym, x, baselineY);
+  }
+}
+
+function drawIntegralSign(doc: jsPDF, x: number, topY: number, bottomY: number, width: number) {
+  const h = bottomY - topY;
+  const cx = x + width * 0.5;
+  doc.setLineWidth(Math.max(0.24, width * 0.095));
+  doc.setDrawColor(24, 24, 27);
+  doc.setLineCap('round');
+  // Smooth multi-segment S-curve for crisp vector integral
+  const pts: Array<[number, number]> = [
+    [cx + width * 0.36, topY + h * 0.06],
+    [cx + width * 0.16, topY + h * 0.02],
+    [cx + width * 0.04, topY + h * 0.14],
+    [cx, topY + h * 0.5],
+    [cx - width * 0.04, bottomY - h * 0.14],
+    [cx - width * 0.16, bottomY - h * 0.02],
+    [cx - width * 0.36, bottomY - h * 0.06],
+  ];
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    doc.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+  }
+}
+
+function drawSigmaSign(doc: jsPDF, x: number, topY: number, bottomY: number, width: number) {
+  const midY = (topY + bottomY) / 2;
+  doc.setLineWidth(Math.max(0.24, (bottomY - topY) * 0.045));
+  doc.setDrawColor(24, 24, 27);
+  doc.setLineCap('round');
+  doc.setLineJoin('round');
+  doc.line(x + width, topY + 0.6, x + width, topY);
+  doc.line(x + width, topY, x, topY);
+  doc.line(x, topY, x + width * 0.58, midY);
+  doc.line(x + width * 0.58, midY, x, bottomY);
+  doc.line(x, bottomY, x + width, bottomY);
+  doc.line(x + width, bottomY, x + width, bottomY - 0.6);
+}
+
+function drawPiSign(doc: jsPDF, x: number, topY: number, bottomY: number, width: number) {
+  doc.setLineWidth(Math.max(0.24, (bottomY - topY) * 0.045));
+  doc.setDrawColor(24, 24, 27);
+  doc.setLineCap('round');
+  doc.line(x, topY, x + width, topY);
+  doc.line(x + width * 0.22, topY, x + width * 0.22, bottomY);
+  doc.line(x + width * 0.78, topY, x + width * 0.78, bottomY);
+}
+
+function drawParen(
+  doc: jsPDF,
+  char: '(' | ')' | '[' | ']' | '{' | '}' | '|',
+  x: number,
+  topY: number,
+  bottomY: number,
+  width: number
+) {
+  const h = bottomY - topY;
+  const midY = (topY + bottomY) / 2;
+  doc.setLineWidth(Math.max(0.2, h * 0.022));
+  doc.setDrawColor(24, 24, 27);
+  doc.setLineCap('round');
+
+  if (char === '|') {
+    doc.line(x + width / 2, topY, x + width / 2, bottomY);
+    return;
+  }
+  if (char === '[') {
+    doc.line(x + width * 0.85, topY, x + width * 0.25, topY);
+    doc.line(x + width * 0.25, topY, x + width * 0.25, bottomY);
+    doc.line(x + width * 0.25, bottomY, x + width * 0.85, bottomY);
+    return;
+  }
+  if (char === ']') {
+    doc.line(x + width * 0.15, topY, x + width * 0.75, topY);
+    doc.line(x + width * 0.75, topY, x + width * 0.75, bottomY);
+    doc.line(x + width * 0.75, bottomY, x + width * 0.15, bottomY);
+    return;
+  }
+  if (char === '(') {
+    const segs = 8;
+    for (let i = 0; i < segs; i += 1) {
+      const t1 = i / segs;
+      const t2 = (i + 1) / segs;
+      const x1 = x + width * (0.8 - 0.55 * Math.sin(Math.PI * t1));
+      const x2 = x + width * (0.8 - 0.55 * Math.sin(Math.PI * t2));
+      doc.line(x1, topY + h * t1, x2, topY + h * t2);
+    }
+    return;
+  }
+  if (char === ')') {
+    const segs = 8;
+    for (let i = 0; i < segs; i += 1) {
+      const t1 = i / segs;
+      const t2 = (i + 1) / segs;
+      const x1 = x + width * (0.2 + 0.55 * Math.sin(Math.PI * t1));
+      const x2 = x + width * (0.2 + 0.55 * Math.sin(Math.PI * t2));
+      doc.line(x1, topY + h * t1, x2, topY + h * t2);
+    }
+    return;
+  }
+  if (char === '{') {
+    doc.line(x + width * 0.85, topY, x + width * 0.5, topY + h * 0.1);
+    doc.line(x + width * 0.5, topY + h * 0.1, x + width * 0.5, midY - h * 0.08);
+    doc.line(x + width * 0.5, midY - h * 0.08, x + width * 0.15, midY);
+    doc.line(x + width * 0.15, midY, x + width * 0.5, midY + h * 0.08);
+    doc.line(x + width * 0.5, midY + h * 0.08, x + width * 0.5, bottomY - h * 0.1);
+    doc.line(x + width * 0.5, bottomY - h * 0.1, x + width * 0.85, bottomY);
+    return;
+  }
+  if (char === '}') {
+    doc.line(x + width * 0.15, topY, x + width * 0.5, topY + h * 0.1);
+    doc.line(x + width * 0.5, topY + h * 0.1, x + width * 0.5, midY - h * 0.08);
+    doc.line(x + width * 0.5, midY - h * 0.08, x + width * 0.85, midY);
+    doc.line(x + width * 0.85, midY, x + width * 0.5, midY + h * 0.08);
+    doc.line(x + width * 0.5, midY + h * 0.08, x + width * 0.5, bottomY - h * 0.1);
+    doc.line(x + width * 0.5, bottomY - h * 0.1, x + width * 0.15, bottomY);
+  }
+}
+
+export function measureMathList(doc: jsPDF, nodes: MathNode[], sizePt: number): MathBox {
+  const em = sizePt * PT_TO_MM;
+  if (nodes.length === 0) {
+    return { width: em * 0.6, ascent: em * 0.72, descent: em * 0.2 };
+  }
+  let width = 0;
+  let ascent = em * 0.72;
+  let descent = em * 0.2;
+  const gap = em * 0.08;
+
+  nodes.forEach((n, idx) => {
+    const b = measureMathNode(doc, n, sizePt);
+    width += b.width + (idx > 0 ? gap : 0);
+    ascent = Math.max(ascent, b.ascent);
+    descent = Math.max(descent, b.descent);
+  });
+
+  return { width, ascent, descent };
+}
+
+function measureMathNode(doc: jsPDF, node: MathNode, sizePt: number): MathBox {
+  const em = sizePt * PT_TO_MM;
+  const subSize = sizePt * 0.7;
+
+  switch (node.type) {
+    case 'slot':
+      return {
+        width: Math.max(em * 1.1, measureText(doc, node.label, sizePt * 0.9) + em * 0.5),
+        ascent: em * 0.8,
+        descent: em * 0.22,
+      };
+    case 'number':
+      return {
+        width: measureText(doc, node.value, sizePt, false),
+        ascent: em * 0.74,
+        descent: em * 0.18,
+      };
+    case 'var':
+      if (node.symbol === 'π' || node.symbol === '∞') {
+        return { width: symbolWidth(node.symbol, em), ascent: em * 0.72, descent: em * 0.18 };
+      }
+      if (isNonAsciiGlyph(node.symbol)) {
+        const upright = node.symbol === '¶' || node.symbol === 'Ŧ' || /[\u0300-\u036f]/.test(node.symbol);
+        const g = renderUnicodeGlyph(node.symbol, sizePt, !upright);
+        if (g) {
+          return { width: g.widthMm * 0.88, ascent: em * (upright ? 0.92 : 0.78), descent: em * 0.22 };
+        }
+        return { width: em * 0.78, ascent: em * 0.78, descent: em * 0.2 };
+      }
+      return {
+        width: measureText(doc, node.symbol, sizePt, true) + em * 0.06,
+        ascent: em * 0.74,
+        descent: em * 0.2,
+      };
+    case 'op': {
+      const pad = em * 0.22;
+      if (VECTOR_SYMBOLS.has(node.symbol)) {
+        return {
+          width: symbolWidth(node.symbol, em) + pad * 2,
+          ascent: em * 0.72,
+          descent: em * 0.18,
+        };
+      }
+      return {
+        width: measureText(doc, node.symbol, sizePt) + pad * 2,
+        ascent: em * 0.72,
+        descent: em * 0.18,
+      };
+    }
+    case 'text':
+      return {
+        width: measureText(doc, node.text, sizePt, false) + em * 0.16,
+        ascent: em * 0.74,
+        descent: em * 0.2,
+      };
+    case 'fraction': {
+      const numB = measureMathList(doc, node.num, sizePt * 0.86);
+      const denB = measureMathList(doc, node.den, sizePt * 0.86);
+      const padX = em * 0.22;
+      const barGap = em * 0.14;
+      const axis = em * 0.26;
+      return {
+        width: Math.max(numB.width, denB.width) + padX * 2,
+        ascent: axis + barGap + numB.ascent + numB.descent,
+        descent: Math.max(0.2 * em, barGap + denB.ascent + denB.descent - axis),
+      };
+    }
+    case 'power': {
+      const b = measureMathList(doc, node.base, sizePt);
+      const e = measureMathList(doc, node.exp, subSize);
+      return {
+        width: b.width + e.width + em * 0.05,
+        ascent: Math.max(b.ascent, b.ascent * 0.65 + e.ascent + e.descent),
+        descent: b.descent,
+      };
+    }
+    case 'subscript': {
+      const b = measureMathList(doc, node.base, sizePt);
+      const s = measureMathList(doc, node.sub, subSize);
+      return {
+        width: b.width + s.width + em * 0.05,
+        ascent: b.ascent,
+        descent: Math.max(b.descent, em * 0.2 + s.descent),
+      };
+    }
+    case 'sqrt': {
+      const rad = measureMathList(doc, node.radicand, sizePt);
+      const idxW = node.index && node.index.length > 0 ? measureMathList(doc, node.index, sizePt * 0.58).width + em * 0.05 : 0;
+      const hookW = em * 0.55;
+      return {
+        width: idxW + hookW + rad.width + em * 0.16,
+        ascent: rad.ascent + em * 0.26,
+        descent: rad.descent + em * 0.06,
+      };
+    }
+    case 'parens': {
+      const c = measureMathList(doc, node.content, sizePt);
+      const pw = em * 0.36;
+      return {
+        width: c.width + pw * 2 + em * 0.08,
+        ascent: c.ascent + em * 0.1,
+        descent: c.descent + em * 0.1,
+      };
+    }
+    case 'factorial': {
+      const c = measureMathList(doc, node.content, sizePt);
+      const bangW = measureText(doc, '!', sizePt);
+      return { width: c.width + bangW + em * 0.1, ascent: c.ascent, descent: c.descent };
+    }
+    case 'integral': {
+      const intW = em * 0.72;
+      const loB = node.definite ? measureMathList(doc, node.lower, subSize) : { width: 0, ascent: 0, descent: 0 };
+      const hiB = node.definite ? measureMathList(doc, node.upper, subSize) : { width: 0, ascent: 0, descent: 0 };
+      const limW = Math.max(loB.width, hiB.width);
+      const bodyB = measureMathList(doc, node.integrand, sizePt);
+      const dVarW = em * 0.25 + measureText(doc, `d${node.variable}`, sizePt, true);
+      const signAsc = em * 1.15;
+      const signDesc = em * 0.65;
+      return {
+        width: intW + (node.definite ? limW + em * 0.16 : em * 0.1) + bodyB.width + dVarW,
+        ascent: Math.max(signAsc, bodyB.ascent, node.definite ? signAsc * 0.65 + hiB.ascent + hiB.descent : 0),
+        descent: Math.max(signDesc, bodyB.descent, node.definite ? signDesc * 0.6 + loB.ascent + loB.descent : 0),
+      };
+    }
+    case 'derivative': {
+      const opTop = node.kind === 'second' ? `d²` : node.kind === 'partial' ? `d` : 'd';
+      const opBot = node.kind === 'second' ? `d${node.variable}²` : `d${node.variable}`;
+      const opW = Math.max(measureText(doc, opTop, sizePt * 0.85, true), measureText(doc, opBot, sizePt * 0.85, true)) + em * 0.32;
+      const exprB = measureMathList(doc, node.expr, sizePt);
+      const pw = em * 0.32;
+      return {
+        width: opW + em * 0.16 + pw * 2 + exprB.width,
+        ascent: Math.max(em * 1.05, exprB.ascent + em * 0.1),
+        descent: Math.max(em * 0.65, exprB.descent + em * 0.1),
+      };
+    }
+    case 'sum':
+    case 'product': {
+      const loNodes: MathNode[] = [
+        { id: 'v', type: 'var', symbol: node.indexVar },
+        { id: 'eq', type: 'op', symbol: '=' },
+        ...node.lower,
+      ];
+      const loB = measureMathList(doc, loNodes, sizePt * 0.64);
+      const hiB = measureMathList(doc, node.upper, sizePt * 0.64);
+      const symW = em * 0.95;
+      const stackW = Math.max(symW, loB.width, hiB.width);
+      const termB = measureMathList(doc, node.term, sizePt);
+      return {
+        width: stackW + em * 0.25 + termB.width,
+        ascent: Math.max(em * 0.95 + hiB.ascent + hiB.descent + em * 0.12, termB.ascent),
+        descent: Math.max(em * 0.38 + loB.ascent + loB.descent + em * 0.12, termB.descent),
+      };
+    }
+    case 'limit': {
+      const limW = measureText(doc, 'lim', sizePt, false);
+      const appNodes: MathNode[] = [
+        { id: 'v', type: 'var', symbol: node.variable },
+        { id: 'ar', type: 'op', symbol: '→' },
+        ...node.approach,
+      ];
+      const appB = measureMathList(doc, appNodes, sizePt * 0.64);
+      const stackW = Math.max(limW, appB.width);
+      const exprB = measureMathList(doc, node.expr, sizePt);
+      return {
+        width: stackW + em * 0.25 + exprB.width,
+        ascent: Math.max(em * 0.78, exprB.ascent),
+        descent: Math.max(em * 0.25 + appB.ascent + appB.descent + em * 0.08, exprB.descent),
+      };
+    }
+    case 'log': {
+      const nameW = measureText(doc, node.kind, sizePt, false);
+      const baseW = node.kind === 'log' && node.base && node.base.length > 0 ? measureMathList(doc, node.base, sizePt * 0.64).width : 0;
+      const argB = measureMathList(doc, node.arg, sizePt);
+      const pw = em * 0.28;
+      return {
+        width: nameW + baseW + em * 0.1 + pw * 2 + argB.width,
+        ascent: Math.max(em * 0.75, argB.ascent + em * 0.08),
+        descent: Math.max(em * 0.32, argB.descent + em * 0.08),
+      };
+    }
+    case 'trig': {
+      const nameW = measureText(doc, node.fn === 'sin' ? 'sen' : node.fn, sizePt, false);
+      const argB = measureMathList(doc, node.arg, sizePt);
+      const pw = em * 0.28;
+      return {
+        width: nameW + em * 0.1 + pw * 2 + argB.width,
+        ascent: Math.max(em * 0.75, argB.ascent + em * 0.08),
+        descent: Math.max(em * 0.22, argB.descent + em * 0.08),
+      };
+    }
+    case 'matrix2': {
+      const a = measureMathList(doc, node.a, sizePt * 0.85);
+      const b = measureMathList(doc, node.b, sizePt * 0.85);
+      const c = measureMathList(doc, node.c, sizePt * 0.85);
+      const d = measureMathList(doc, node.d, sizePt * 0.85);
+      const col1 = Math.max(a.width, c.width);
+      const col2 = Math.max(b.width, d.width);
+      const colGap = em * 0.55;
+      const rowH = Math.max(a.ascent + a.descent, b.ascent + b.descent, c.ascent + c.descent, d.ascent + d.descent) + em * 0.2;
+      const pw = em * 0.36;
+      return {
+        width: pw * 2 + col1 + colGap + col2 + em * 0.16,
+        ascent: rowH + em * 0.28,
+        descent: rowH - em * 0.28,
+      };
+    }
+  }
+}
+
+export function drawMathList(
+  doc: jsPDF,
+  nodes: MathNode[],
+  x: number,
+  baselineY: number,
+  sizePt: number
+): number {
+  const em = sizePt * PT_TO_MM;
+  if (nodes.length === 0) {
+    // Empty placeholder box
+    doc.setDrawColor(161, 161, 170);
+    doc.setLineWidth(0.18);
+    doc.rect(x + em * 0.05, baselineY - em * 0.58, em * 0.5, em * 0.58);
+    return em * 0.6;
+  }
+  let curX = x;
+  const gap = em * 0.08;
+  nodes.forEach((n, idx) => {
+    if (idx > 0) curX += gap;
+    curX += drawMathNode(doc, n, curX, baselineY, sizePt);
+  });
+  return curX - x;
+}
+
+function drawMathNode(
+  doc: jsPDF,
+  node: MathNode,
+  x: number,
+  baselineY: number,
+  sizePt: number
+): number {
+  const em = sizePt * PT_TO_MM;
+  const subSize = sizePt * 0.7;
+  doc.setTextColor(24, 24, 27);
+
+  switch (node.type) {
+    case 'slot': {
+      const box = measureMathNode(doc, node, sizePt);
+      doc.setFillColor(239, 246, 255);
+      doc.setDrawColor(147, 197, 253);
+      doc.setLineWidth(0.2);
+      doc.roundedRect(x, baselineY - em * 0.76, box.width, em * 0.96, 0.8, 0.8, 'FD');
+      setSerif(doc, sizePt * 0.88, false, true);
+      doc.setTextColor(30, 64, 175);
+      doc.text(node.label, x + box.width / 2, baselineY, { align: 'center' });
+      doc.setTextColor(24, 24, 27);
+      return box.width;
+    }
+    case 'number': {
+      setSerif(doc, sizePt, false);
+      doc.text(node.value, x, baselineY);
+      return measureText(doc, node.value, sizePt, false);
+    }
+    case 'var': {
+      if (node.symbol === 'π' || node.symbol === '∞') {
+        drawVectorSymbol(doc, node.symbol, x, baselineY, em);
+        return symbolWidth(node.symbol, em);
+      }
+      if (isNonAsciiGlyph(node.symbol)) {
+        const upright = node.symbol === '¶' || node.symbol === 'Ŧ' || /[\u0300-\u036f]/.test(node.symbol);
+        const g = renderUnicodeGlyph(node.symbol, sizePt, !upright);
+        if (g) {
+          const topY = baselineY - g.heightMm * 0.73;
+          doc.addImage(g.dataUrl, 'PNG', x - g.widthMm * 0.06, topY, g.widthMm, g.heightMm, undefined, 'FAST');
+          return g.widthMm * 0.88;
+        }
+      }
+      setSerif(doc, sizePt, true);
+      doc.text(node.symbol, x, baselineY);
+      return measureText(doc, node.symbol, sizePt, true) + em * 0.06;
+    }
+    case 'op': {
+      const pad = em * 0.22;
+      if (VECTOR_SYMBOLS.has(node.symbol)) {
+        drawVectorSymbol(doc, node.symbol, x + pad, baselineY, em);
+        return symbolWidth(node.symbol, em) + pad * 2;
+      }
+      setSerif(doc, sizePt, false);
+      doc.text(node.symbol, x + pad, baselineY);
+      return measureText(doc, node.symbol, sizePt) + pad * 2;
+    }
+    case 'text': {
+      setSerif(doc, sizePt, false);
+      doc.text(node.text, x + em * 0.08, baselineY);
+      return measureText(doc, node.text, sizePt, false) + em * 0.16;
+    }
+    case 'fraction': {
+      const numB = measureMathList(doc, node.num, sizePt * 0.86);
+      const denB = measureMathList(doc, node.den, sizePt * 0.86);
+      const padX = em * 0.22;
+      const barGap = em * 0.14;
+      const axis = em * 0.26;
+      const totalW = Math.max(numB.width, denB.width) + padX * 2;
+      const barY = baselineY - axis;
+      // Numerator
+      drawMathList(
+        doc,
+        node.num,
+        x + (totalW - numB.width) / 2,
+        barY - barGap - numB.descent,
+        sizePt * 0.86
+      );
+      // Fraction bar
+      doc.setDrawColor(24, 24, 27);
+      doc.setLineWidth(Math.max(0.22, em * 0.055));
+      doc.line(x + em * 0.06, barY, x + totalW - em * 0.06, barY);
+      // Denominator
+      drawMathList(
+        doc,
+        node.den,
+        x + (totalW - denB.width) / 2,
+        barY + barGap + denB.ascent,
+        sizePt * 0.86
+      );
+      return totalW;
+    }
+    case 'power': {
+      const b = measureMathList(doc, node.base, sizePt);
+      const e = measureMathList(doc, node.exp, subSize);
+      drawMathList(doc, node.base, x, baselineY, sizePt);
+      drawMathList(doc, node.exp, x + b.width + em * 0.04, baselineY - b.ascent * 0.62, subSize);
+      return b.width + e.width + em * 0.05;
+    }
+    case 'subscript': {
+      const b = measureMathList(doc, node.base, sizePt);
+      const s = measureMathList(doc, node.sub, subSize);
+      drawMathList(doc, node.base, x, baselineY, sizePt);
+      drawMathList(doc, node.sub, x + b.width + em * 0.04, baselineY + em * 0.2, subSize);
+      return b.width + s.width + em * 0.05;
+    }
+    case 'sqrt': {
+      const rad = measureMathList(doc, node.radicand, sizePt);
+      const idxB = node.index && node.index.length > 0 ? measureMathList(doc, node.index, sizePt * 0.58) : null;
+      const idxW = idxB ? idxB.width + em * 0.05 : 0;
+      const hookW = em * 0.55;
+      const topY = baselineY - rad.ascent - em * 0.16;
+      const botY = baselineY + rad.descent + em * 0.04;
+      if (idxB && node.index) {
+        drawMathList(doc, node.index, x, baselineY - em * 0.48, sizePt * 0.58);
+      }
+      doc.setDrawColor(24, 24, 27);
+      doc.setLineWidth(Math.max(0.22, em * 0.055));
+      doc.setLineJoin('round');
+      const sx = x + idxW;
+      doc.line(sx, baselineY - em * 0.22, sx + hookW * 0.28, baselineY - em * 0.28);
+      doc.line(sx + hookW * 0.28, baselineY - em * 0.28, sx + hookW * 0.56, botY);
+      doc.line(sx + hookW * 0.56, botY, sx + hookW, topY);
+      doc.line(sx + hookW, topY, sx + hookW + rad.width + em * 0.12, topY);
+      drawMathList(doc, node.radicand, sx + hookW + em * 0.06, baselineY, sizePt);
+      return idxW + hookW + rad.width + em * 0.16;
+    }
+    case 'parens': {
+      const c = measureMathList(doc, node.content, sizePt);
+      const pw = em * 0.36;
+      const topY = baselineY - c.ascent - em * 0.06;
+      const botY = baselineY + c.descent + em * 0.06;
+      const leftChar = node.style === '[]' ? '[' : node.style === '{}' ? '{' : node.style === '||' ? '|' : '(';
+      const rightChar = node.style === '[]' ? ']' : node.style === '{}' ? '}' : node.style === '||' ? '|' : ')';
+      drawParen(doc, leftChar, x, topY, botY, pw);
+      drawMathList(doc, node.content, x + pw + em * 0.04, baselineY, sizePt);
+      drawParen(doc, rightChar, x + pw + c.width + em * 0.08, topY, botY, pw);
+      return c.width + pw * 2 + em * 0.08;
+    }
+    case 'factorial': {
+      const c = measureMathList(doc, node.content, sizePt);
+      drawMathList(doc, node.content, x, baselineY, sizePt);
+      setSerif(doc, sizePt, false);
+      doc.text('!', x + c.width + em * 0.05, baselineY);
+      return c.width + measureText(doc, '!', sizePt) + em * 0.1;
+    }
+    case 'integral': {
+      const intW = em * 0.72;
+      const topY = baselineY - em * 1.1;
+      const botY = baselineY + em * 0.62;
+      drawIntegralSign(doc, x, topY, botY, intW);
+      let limW = 0;
+      if (node.definite) {
+        const loB = measureMathList(doc, node.lower, subSize);
+        const hiB = measureMathList(doc, node.upper, subSize);
+        limW = Math.max(loB.width, hiB.width);
+        drawMathList(doc, node.upper, x + intW * 0.92, topY + em * 0.2, subSize);
+        drawMathList(doc, node.lower, x + intW * 0.68, botY + hiB.descent * 0.1 + em * 0.05, subSize);
+      }
+      const bodyX = x + intW + (node.definite ? limW + em * 0.16 : em * 0.1);
+      const bodyB = measureMathList(doc, node.integrand, sizePt);
+      drawMathList(doc, node.integrand, bodyX, baselineY, sizePt);
+      const dX = bodyX + bodyB.width + em * 0.25;
+      setSerif(doc, sizePt, true);
+      doc.text(`d${node.variable}`, dX, baselineY);
+      return dX + measureText(doc, `d${node.variable}`, sizePt, true) - x;
+    }
+    case 'derivative': {
+      const opTop = node.kind === 'second' ? 'd²' : 'd';
+      const opBot = node.kind === 'second' ? `d${node.variable}²` : `d${node.variable}`;
+      const opTopW = measureText(doc, opTop, sizePt * 0.85, true);
+      const opBotW = measureText(doc, opBot, sizePt * 0.85, true);
+      const opW = Math.max(opTopW, opBotW) + em * 0.32;
+      const barY = baselineY - em * 0.26;
+      setSerif(doc, sizePt * 0.85, true);
+      doc.text(opTop, x + (opW - opTopW) / 2, barY - em * 0.18);
+      doc.setLineWidth(Math.max(0.22, em * 0.055));
+      doc.line(x + em * 0.06, barY, x + opW - em * 0.06, barY);
+      doc.text(opBot, x + (opW - opBotW) / 2, barY + em * 0.68);
+      const exprB = measureMathList(doc, node.expr, sizePt);
+      const pw = em * 0.32;
+      const topY = baselineY - exprB.ascent - em * 0.06;
+      const botY = baselineY + exprB.descent + em * 0.06;
+      const px = x + opW + em * 0.16;
+      drawParen(doc, '(', px, topY, botY, pw);
+      drawMathList(doc, node.expr, px + pw, baselineY, sizePt);
+      drawParen(doc, ')', px + pw + exprB.width, topY, botY, pw);
+      return px + pw * 2 + exprB.width - x;
+    }
+    case 'sum':
+    case 'product': {
+      const loNodes: MathNode[] = [
+        { id: 'v', type: 'var', symbol: node.indexVar },
+        { id: 'eq', type: 'op', symbol: '=' },
+        ...node.lower,
+      ];
+      const loB = measureMathList(doc, loNodes, sizePt * 0.64);
+      const hiB = measureMathList(doc, node.upper, sizePt * 0.64);
+      const symW = em * 0.95;
+      const stackW = Math.max(symW, loB.width, hiB.width);
+      const topY = baselineY - em * 0.92;
+      const botY = baselineY + em * 0.32;
+      const symX = x + (stackW - symW) / 2;
+      if (node.type === 'sum') drawSigmaSign(doc, symX, topY, botY, symW);
+      else drawPiSign(doc, symX, topY, botY, symW);
+      drawMathList(doc, node.upper, x + (stackW - hiB.width) / 2, topY - hiB.descent - em * 0.12, sizePt * 0.64);
+      drawMathList(doc, loNodes, x + (stackW - loB.width) / 2, botY + loB.ascent + em * 0.12, sizePt * 0.64);
+      const termX = x + stackW + em * 0.25;
+      const termB = measureMathList(doc, node.term, sizePt);
+      drawMathList(doc, node.term, termX, baselineY, sizePt);
+      return termX + termB.width - x;
+    }
+    case 'limit': {
+      const limW = measureText(doc, 'lim', sizePt, false);
+      const appNodes: MathNode[] = [
+        { id: 'v', type: 'var', symbol: node.variable },
+        { id: 'ar', type: 'op', symbol: '→' },
+        ...node.approach,
+      ];
+      const appB = measureMathList(doc, appNodes, sizePt * 0.64);
+      const stackW = Math.max(limW, appB.width);
+      setSerif(doc, sizePt, false);
+      doc.text('lim', x + (stackW - limW) / 2, baselineY);
+      drawMathList(doc, appNodes, x + (stackW - appB.width) / 2, baselineY + appB.ascent + em * 0.22, sizePt * 0.64);
+      const exprX = x + stackW + em * 0.25;
+      const exprB = measureMathList(doc, node.expr, sizePt);
+      drawMathList(doc, node.expr, exprX, baselineY, sizePt);
+      return exprX + exprB.width - x;
+    }
+    case 'log': {
+      setSerif(doc, sizePt, false);
+      doc.text(node.kind, x, baselineY);
+      let cx = x + measureText(doc, node.kind, sizePt, false);
+      if (node.kind === 'log' && node.base && node.base.length > 0) {
+        const bw = drawMathList(doc, node.base, cx, baselineY + em * 0.2, sizePt * 0.64);
+        cx += bw;
+      }
+      cx += em * 0.1;
+      const argB = measureMathList(doc, node.arg, sizePt);
+      const pw = em * 0.28;
+      const topY = baselineY - argB.ascent - em * 0.05;
+      const botY = baselineY + argB.descent + em * 0.05;
+      drawParen(doc, '(', cx, topY, botY, pw);
+      drawMathList(doc, node.arg, cx + pw, baselineY, sizePt);
+      drawParen(doc, ')', cx + pw + argB.width, topY, botY, pw);
+      return cx + pw * 2 + argB.width - x;
+    }
+    case 'trig': {
+      const label = node.fn === 'sin' ? 'sen' : node.fn;
+      setSerif(doc, sizePt, false);
+      doc.text(label, x, baselineY);
+      let cx = x + measureText(doc, label, sizePt, false) + em * 0.1;
+      const argB = measureMathList(doc, node.arg, sizePt);
+      const pw = em * 0.28;
+      const topY = baselineY - argB.ascent - em * 0.05;
+      const botY = baselineY + argB.descent + em * 0.05;
+      drawParen(doc, '(', cx, topY, botY, pw);
+      drawMathList(doc, node.arg, cx + pw, baselineY, sizePt);
+      drawParen(doc, ')', cx + pw + argB.width, topY, botY, pw);
+      return cx + pw * 2 + argB.width - x;
+    }
+    case 'matrix2': {
+      const a = measureMathList(doc, node.a, sizePt * 0.85);
+      const b = measureMathList(doc, node.b, sizePt * 0.85);
+      const c = measureMathList(doc, node.c, sizePt * 0.85);
+      const d = measureMathList(doc, node.d, sizePt * 0.85);
+      const col1 = Math.max(a.width, c.width);
+      const col2 = Math.max(b.width, d.width);
+      const colGap = em * 0.55;
+      const rowH = Math.max(a.ascent + a.descent, b.ascent + b.descent, c.ascent + c.descent, d.ascent + d.descent) + em * 0.2;
+      const pw = em * 0.36;
+      const topY = baselineY - rowH - em * 0.2;
+      const botY = baselineY + rowH - em * 0.35;
+      drawParen(doc, '[', x, topY, botY, pw);
+      const gx = x + pw + em * 0.08;
+      const row1Y = baselineY - rowH * 0.45;
+      const row2Y = baselineY + rowH * 0.55;
+      drawMathList(doc, node.a, gx + (col1 - a.width) / 2, row1Y, sizePt * 0.85);
+      drawMathList(doc, node.b, gx + col1 + colGap + (col2 - b.width) / 2, row1Y, sizePt * 0.85);
+      drawMathList(doc, node.c, gx + (col1 - c.width) / 2, row2Y, sizePt * 0.85);
+      drawMathList(doc, node.d, gx + col1 + colGap + (col2 - d.width) / 2, row2Y, sizePt * 0.85);
+      drawParen(doc, ']', gx + col1 + colGap + col2 + em * 0.08, topY, botY, pw);
+      return pw * 2 + col1 + colGap + col2 + em * 0.16;
+    }
+  }
+}

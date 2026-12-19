@@ -1,0 +1,316 @@
+export type RelationOp = '<' | '>' | '≤' | '≥' | '≠';
+
+export interface SlotRelation {
+  op: RelationOp;
+  targetType: 'slot' | 'number';
+  targetSlotId?: string;
+  targetValue?: number;
+}
+
+export interface SlotConfig {
+  min: number;
+  max: number;
+  allowNegative: boolean;
+  allowZero: boolean;
+  parity: 'any' | 'even' | 'odd';
+  relations: SlotRelation[];
+}
+
+export type MathNode =
+  | { id: string; type: 'slot'; label: string; config: SlotConfig }
+  | { id: string; type: 'number'; value: string }
+  | { id: string; type: 'var'; symbol: string }
+  | { id: string; type: 'op'; symbol: string }
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: 'fraction'; num: MathNode[]; den: MathNode[] }
+  | { id: string; type: 'power'; base: MathNode[]; exp: MathNode[] }
+  | { id: string; type: 'subscript'; base: MathNode[]; sub: MathNode[] }
+  | { id: string; type: 'sqrt'; index?: MathNode[]; radicand: MathNode[] }
+  | { id: string; type: 'parens'; style: '()' | '[]' | '{}' | '||'; content: MathNode[] }
+  | { id: string; type: 'factorial'; content: MathNode[] }
+  | {
+      id: string;
+      type: 'integral';
+      definite: boolean;
+      lower: MathNode[];
+      upper: MathNode[];
+      integrand: MathNode[];
+      variable: 'x' | 'y' | 't';
+    }
+  | {
+      id: string;
+      type: 'derivative';
+      kind: 'first' | 'second' | 'partial';
+      variable: 'x' | 'y' | 't';
+      expr: MathNode[];
+    }
+  | {
+      id: string;
+      type: 'sum';
+      indexVar: 'i' | 'k' | 'n';
+      lower: MathNode[];
+      upper: MathNode[];
+      term: MathNode[];
+    }
+  | {
+      id: string;
+      type: 'product';
+      indexVar: 'i' | 'k' | 'n';
+      lower: MathNode[];
+      upper: MathNode[];
+      term: MathNode[];
+    }
+  | {
+      id: string;
+      type: 'limit';
+      variable: 'x' | 'n' | 'h';
+      approach: MathNode[];
+      expr: MathNode[];
+    }
+  | { id: string; type: 'log'; kind: 'log' | 'ln'; base?: MathNode[]; arg: MathNode[] }
+  | { id: string; type: 'trig'; fn: 'sin' | 'cos' | 'tan' | 'csc' | 'sec' | 'cot'; arg: MathNode[] }
+  | {
+      id: string;
+      type: 'matrix2';
+      a: MathNode[];
+      b: MathNode[];
+      c: MathNode[];
+      d: MathNode[];
+    };
+
+export type OptionLetter = 'A' | 'B' | 'C' | 'D' | 'E';
+
+export type AnswerMode = 'auto' | 'manual' | 'open';
+
+export interface ManualOption {
+  letter: OptionLetter;
+  text: string;
+}
+
+export interface Question {
+  id: string;
+  statement: string;
+  expression: MathNode[];
+  points: number;
+  workSpaceLines: number;
+  answerMode: AnswerMode;
+  manualOptions: ManualOption[];
+  manualCorrect: OptionLetter;
+  /** Optional note shown only on the Teacher Answer Key PDF */
+  teacherNote: string;
+  /** Optional section heading shown right before this question */
+  sectionTitle?: string;
+  /** When true, prints a standalone "DETÉNGASE" stop sheet after this question */
+  stopAfter?: boolean;
+  /** Optional custom instruction shown under "DETÉNGASE" */
+  stopMessage?: string;
+}
+
+export type CoverStyle = 'minimal' | 'academic' | 'editorial';
+
+export type LogoAlign = 'left' | 'center' | 'right';
+
+export type CoverTextFont =
+  | 'serif'
+  | 'sans'
+  | 'mono'
+  | 'playfair'
+  | 'merriweather'
+  | 'garamond'
+  | 'cinzel'
+  | 'inter'
+  | 'montserrat'
+  | 'oswald'
+  | 'raleway'
+  | 'jetbrains'
+  | 'spacemono'
+  | 'americantypewriter'
+  | 'abril'
+  | 'caveat'
+  | 'dancing';
+
+export type CoverTextAlign = 'left' | 'center' | 'right';
+
+export type CoverTextKey = 'institution' | 'title' | 'subtitle' | 'instructions';
+
+export interface CoverTextStyle {
+  font: CoverTextFont;
+  sizePt: number;
+  align: CoverTextAlign;
+  bold?: boolean;
+}
+
+export interface CoverTypography {
+  institution: CoverTextStyle;
+  title: CoverTextStyle;
+  subtitle: CoverTextStyle;
+  instructions: CoverTextStyle;
+}
+
+export interface CoverLogo {
+  id: string;
+  dataUrl: string;
+  name: string;
+  /** Height in millimeters on printed cover (10..48) */
+  sizeMm: number;
+  align: LogoAlign;
+  /** Optional natural width / height ratio for exact aspect-preserved clamping */
+  aspectRatio?: number;
+}
+
+export interface CoverFieldConfig {
+  id: string;
+  label: string;
+  enabled: boolean;
+}
+
+export interface CoverConfig {
+  institution: string;
+  title: string;
+  subtitle: string;
+  author: string;
+  date: string;
+  duration: string;
+  totalScoreLabel: string;
+  instructions: string;
+  style: CoverStyle;
+  /** Per-element typography (font, size in pt, alignment) */
+  typography: CoverTypography;
+  /** Legacy single logo field kept optional only for migration */
+  logoDataUrl?: string | null;
+  logos: CoverLogo[];
+  studentFields: CoverFieldConfig[];
+  showVersionCode: boolean;
+  answerSheetInstructions: string;
+}
+
+export interface ExportSettings {
+  versionCount: number;
+  /** Number of individual single-exam PDFs inside each exported ZIP folder */
+  examsPerFolder: number;
+  optionCount: 4 | 5;
+  paperSize: 'letter' | 'a4';
+  seed: string;
+  showOptionsOnExam: boolean;
+}
+
+export interface Exam {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  cover: CoverConfig;
+  questions: Question[];
+  exportSettings: ExportSettings;
+}
+
+export interface GeneratedOption {
+  letter: OptionLetter;
+  label: string;
+  isCorrect: boolean;
+}
+
+export interface GeneratedQuestion {
+  questionId: string;
+  number: number;
+  statement: string;
+  resolvedExpression: MathNode[];
+  slotValues: Record<string, number>;
+  points: number;
+  workSpaceLines: number;
+  options: GeneratedOption[];
+  correctLetter: OptionLetter | null;
+  correctLabel: string;
+  evaluationStatus: 'exact' | 'manual' | 'open' | 'uncomputed';
+  constraintWarning?: string;
+  teacherNote: string;
+  sectionTitle?: string;
+  stopAfter?: boolean;
+  stopMessage?: string;
+}
+
+export interface GeneratedExamVersion {
+  versionIndex: number;
+  versionCode: string;
+  /** Unique 5-character alphanumeric ID code printed discreetly on cover, bubble sheet, and key */
+  uniqueCode: string;
+  seed: string;
+  questions: GeneratedQuestion[];
+}
+
+export interface AuthRecord {
+  saltHex: string;
+  hashHex: string;
+  createdAt: string;
+}
+
+export interface SlotPath {
+  nodeId: string;
+  containerKey: string;
+}
+
+export type WorkspaceTab = 'cover' | 'questions' | 'preview' | 'export' | 'review';
+
+export type DetectedBubbleMark = OptionLetter | 'blank' | 'multiple' | null;
+
+export type ManualReviewDecision = 'correct' | 'incorrect' | 'pending';
+
+export interface ServerGradedQuestion {
+  number: number;
+  points: number | null;
+  isOpenEnded: boolean;
+  statementSummary: string;
+  detectedMark: DetectedBubbleMark;
+  correctOption: OptionLetter | null;
+  correctAnswerText: string | null;
+}
+
+export interface ServerReviewResponse {
+  sheetExamCode: string | null;
+  pdfExamCode: string | null;
+  studentName: string | null;
+  questions: ServerGradedQuestion[];
+  notes: string | null;
+}
+
+export interface ReviewItem {
+  number: number;
+  points: number;
+  isOpenEnded: boolean;
+  statementSummary: string;
+  detectedMark: DetectedBubbleMark;
+  correctOption: OptionLetter | null;
+  correctAnswerText: string | null;
+  /** Exact match against Atenea's generated version vs extracted from uploaded PDF */
+  source: 'exact' | 'pdf';
+  /** Auto-graded correctness for objective items; null for open-ended items */
+  autoCorrect: boolean | null;
+  /** Teacher manual decision for open-ended items */
+  manualDecision: ManualReviewDecision;
+}
+
+export type TemplateKind = 'exam' | 'cover';
+
+export interface TemplateBase {
+  id: string;
+  name: string;
+  description: string;
+  kind: TemplateKind;
+  builtIn?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  cover: CoverConfig;
+}
+
+export interface ExamTemplate extends TemplateBase {
+  kind: 'exam';
+  questions: Question[];
+  exportSettings: ExportSettings;
+}
+
+export interface CoverTemplate extends TemplateBase {
+  kind: 'cover';
+}
+
+export type Template = ExamTemplate | CoverTemplate;
+
+export const OPTION_LETTERS: OptionLetter[] = ['A', 'B', 'C', 'D', 'E'];

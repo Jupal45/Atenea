@@ -1,0 +1,123 @@
+import type { GeneratedQuestion, MathNode } from '../types/exam';
+import { DEFAULT_STOP_MESSAGE } from './coverStyle';
+
+export type PrintPreviewPage =
+  | { kind: 'questions'; pageNum: number; questions: GeneratedQuestion[] }
+  | { kind: 'stop'; pageNum: number; message: string };
+
+function maxExpressionDepthHeightMm(nodes: MathNode[]): number {
+  if (nodes.length === 0) return 0;
+  let h = 9;
+  for (const n of nodes) {
+    switch (n.type) {
+      case 'fraction':
+        h = Math.max(h, 15 + Math.max(0, maxExpressionDepthHeightMm(n.num) - 9) * 0.7 + Math.max(0, maxExpressionDepthHeightMm(n.den) - 9) * 0.7);
+        break;
+      case 'integral':
+      case 'sum':
+      case 'product':
+        h = Math.max(h, 20);
+        break;
+      case 'matrix2':
+        h = Math.max(h, 18);
+        break;
+      case 'sqrt':
+        h = Math.max(h, 12 + Math.max(0, maxExpressionDepthHeightMm(n.radicand) - 9) * 0.6);
+        break;
+      case 'power':
+      case 'subscript':
+        h = Math.max(h, 11);
+        break;
+      case 'parens':
+        h = Math.max(h, maxExpressionDepthHeightMm(n.content) + 2);
+        break;
+      default:
+        break;
+    }
+  }
+  return h;
+}
+
+/**
+ * Estimates vertical space (in millimeters) a single question occupies on a
+ * printed Letter/A4 page, matching `pdfExport.ts` spacing closely.
+ */
+export function estimateQuestionHeightMm(
+  q: GeneratedQuestion,
+  showOptionsOnExam: boolean,
+  innerWidthMm: number
+): number {
+  const hasSectionTitle = Boolean(q.sectionTitle?.trim());
+  const charsPerLine = Math.max(36, Math.floor((innerWidthMm - 14) / 1.95));
+  const stmtText = q.statement.trim() || 'Resuelve:';
+  const stmtLines = Math.max(1, Math.ceil(stmtText.length / charsPerLine));
+  const exprH = q.resolvedExpression.length > 0 ? maxExpressionDepthHeightMm(q.resolvedExpression) + 4 : 0;
+  const isOpen = q.evaluationStatus === 'open';
+  const optionsRows = showOptionsOnExam && !isOpen ? Math.ceil(q.options.length / 2) : 0;
+  const workH = (q.workSpaceLines || 0) * 6 + (q.workSpaceLines > 0 ? 3 : 0);
+
+  return (
+    (hasSectionTitle ? 11 : 0) +
+    6 +
+    stmtLines * 5 +
+    exprH +
+    (isOpen ? 6 : optionsRows * 6 + (optionsRows > 0 ? 3 : 0)) +
+    workH +
+    7
+  );
+}
+
+/**
+ * Splits questions into real Letter/A4 page buckets just like a PDF viewer,
+ * honoring both physical page height limits AND explicit `stopAfter` (DETÉNGASE) breaks.
+ */
+export function paginateQuestionsIntoPages(
+  questions: GeneratedQuestion[],
+  paperSize: 'letter' | 'a4',
+  showOptionsOnExam: boolean
+): PrintPreviewPage[] {
+  const pageW = paperSize === 'a4' ? 210 : 215.9;
+  const pageH = paperSize === 'a4' ? 297 : 279.4;
+  const margin = 20;
+  const innerW = pageW - margin * 2;
+  const startY = 26;
+  const maxY = pageH - 22;
+
+  const pages: PrintPreviewPage[] = [];
+  let pageNum = 3;
+  let y = startY;
+  let bucket: GeneratedQuestion[] = [];
+
+  for (const q of questions) {
+    const estH = estimateQuestionHeightMm(q, showOptionsOnExam, innerW);
+
+    if (bucket.length > 0 && y + estH > maxY) {
+      pages.push({ kind: 'questions', pageNum, questions: bucket });
+      pageNum += 1;
+      bucket = [];
+      y = startY;
+    }
+
+    bucket.push(q);
+    y += estH;
+
+    if (q.stopAfter) {
+      pages.push({ kind: 'questions', pageNum, questions: bucket });
+      pageNum += 1;
+      bucket = [];
+      y = startY;
+      pages.push({
+        kind: 'stop',
+        pageNum,
+        message: q.stopMessage?.trim() || DEFAULT_STOP_MESSAGE,
+      });
+      pageNum += 1;
+    }
+  }
+
+  if (bucket.length > 0) {
+    pages.push({ kind: 'questions', pageNum, questions: bucket });
+  }
+
+  return pages;
+}

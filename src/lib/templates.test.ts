@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createBlankExam, createBlankQuestion } from './storage';
+import { createFractionNode } from './mathAst';
+import { generateExamVersions } from './mathEngine';
+import {
+  applyCoverTemplateToExam,
+  BUILT_IN_TEMPLATES,
+  createBlankTemplate,
+  createTemplateFromExam,
+  duplicateTemplate,
+  instantiateExamFromTemplate,
+} from './templates';
+import { buildProfileBackup, parseAndValidateBackup } from './backup';
+import type { AuthRecord } from '../types/exam';
+
+test('all built-in exam templates generate valid versions with no random value equal to 1', () => {
+  const examPresets = BUILT_IN_TEMPLATES.filter((t) => t.kind === 'exam');
+  const coverPresets = BUILT_IN_TEMPLATES.filter((t) => t.kind === 'cover');
+
+  assert.ok(examPresets.length >= 3);
+  assert.ok(coverPresets.length >= 4);
+
+  for (const tpl of examPresets) {
+    const inst = instantiateExamFromTemplate(tpl);
+    assert.ok(
+      inst.questions.length >= 20,
+      `Template ${tpl.id} must have at least 20 questions, got ${inst.questions.length}`
+    );
+    assert.notEqual(inst.exportSettings.seed, tpl.exportSettings.seed);
+    const versions = generateExamVersions(inst, 3);
+    assert.equal(versions.length, 3);
+    for (const v of versions) {
+      assert.equal(v.questions.length, inst.questions.length);
+      assert.match(v.uniqueCode, /^[A-HJ-NP-Z2-9]{5}$/);
+      for (const q of v.questions) {
+        assert.notEqual(
+          q.evaluationStatus,
+          'uncomputed',
+          `Template ${tpl.id} Q${q.number} failed to evaluate`
+        );
+        Object.values(q.slotValues).forEach((val) => {
+          assert.notEqual(val, 1, `Template ${tpl.id} produced forbidden random value 1`);
+        });
+      }
+    }
+  }
+});
+
+test('instantiateExamFromTemplate clones deeply so editing the exam never mutates the template', () => {
+  const tpl = createBlankTemplate('exam', 'Mi Examen Base');
+  assert.equal(tpl.kind, 'exam');
+  if (tpl.kind === 'exam') {
+    const q = createBlankQuestion();
+    q.statement = 'Original';
+    q.expression = [createFractionNode([])];
+    tpl.questions = [q];
+  }
+
+  const inst = instantiateExamFromTemplate(tpl);
+  inst.cover.title = 'Modificado';
+  inst.questions[0].statement = 'Cambiado';
+
+  assert.equal(tpl.cover.title, 'Examen desde plantilla');
+  if (tpl.kind === 'exam') {
+    assert.equal(tpl.questions[0].statement, 'Original');
+  }
+});
+
+test('applyCoverTemplateToExam updates style & typography while preserving existing questions and title', () => {
+  const exam = createBlankExam();
+  exam.cover.title = 'Final de Física';
+  exam.cover.institution = 'Colegio Norte';
+  const q = createBlankQuestion();
+  q.statement = 'Pregunta clave';
+  exam.questions = [q];
+  const originalSeed = exam.exportSettings.seed;
+
+  const editorialCover = BUILT_IN_TEMPLATES.find((t) => t.id === 'builtin_cover_editorial')!;
+  const updated = applyCoverTemplateToExam(exam, editorialCover);
+
+  assert.equal(updated.cover.style, 'editorial');
+  assert.equal(updated.cover.typography.title.font, 'playfair');
+  assert.equal(updated.cover.title, 'Final de Física');
+  assert.equal(updated.cover.institution, 'Colegio Norte');
+  assert.equal(updated.questions.length, 1);
+  assert.equal(updated.questions[0].statement, 'Pregunta clave');
+  assert.equal(updated.exportSettings.seed, originalSeed);
+});
+
+test('createTemplateFromExam and duplicateTemplate preserve full exam or cover-only structure', () => {
+  const exam = createBlankExam();
+  exam.cover.title = 'Examen Trimestral';
+  const q = createBlankQuestion();
+  exam.questions = [q];
+
+  const fullTpl = createTemplateFromExam(exam, 'Trimestral Base', 'Completo', 'exam');
+  assert.equal(fullTpl.kind, 'exam');
+  if (fullTpl.kind === 'exam') {
+    assert.equal(fullTpl.questions.length, 1);
+  }
+
+  const coverTpl = createTemplateFromExam(exam, 'Solo Carátula', 'Diseño limpio', 'cover');
+  assert.equal(coverTpl.kind, 'cover');
+  assert.equal('questions' in coverTpl, false);
+
+  const dup = duplicateTemplate(fullTpl);
+  assert.notEqual(dup.id, fullTpl.id);
+  assert.equal(dup.name, 'Trimestral Base (copia)');
+});
+
+test('profile backup round-trips saved templates and handles legacy backups without templates', () => {
+  const auth: AuthRecord = {
+    saltHex: 'aabbccddeeff0011',
+    hashHex: '1122334455667788',
+    createdAt: '2026-12-19T00:00:00Z',
+  };
+  const tpl = createBlankTemplate('cover', 'Carátula Propia');
+  const backup = buildProfileBackup(auth, [], [tpl]);
+  const parsed = parseAndValidateBackup(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.backup.templates.length, 1);
+    assert.equal(parsed.backup.templates[0].name, 'Carátula Propia');
+  }
+
+  // Legacy backup without templates array
+  const legacy = {
+    format: 'atenea-profile',
+    version: 1,
+    exportedAt: '2026-12-19T00:00:00Z',
+    auth,
+    exams: [],
+  };
+  const parsedLegacy = parseAndValidateBackup(JSON.stringify(legacy));
+  assert.equal(parsedLegacy.ok, true);
+  if (parsedLegacy.ok) {
+    assert.deepEqual(parsedLegacy.backup.templates, []);
+  }
+});
