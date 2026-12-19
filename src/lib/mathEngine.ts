@@ -48,6 +48,19 @@ export function makeRational(n: number, d = 1): Rational | null {
   return { n: (n * sign) / g, d: Math.abs(d) / g };
 }
 
+function numberStringToRational(raw: string): Rational | null {
+  const s = raw.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
+  if (!s.includes('.')) return makeRational(Number(s), 1);
+  const neg = s.startsWith('-');
+  const abs = neg ? s.slice(1) : s;
+  const [intPart, decPart] = abs.split('.');
+  if (decPart.length > 6) return null;
+  const den = Math.pow(10, decPart.length);
+  const num = Number(intPart + decPart) * (neg ? -1 : 1);
+  return makeRational(num, den);
+}
+
 export function formatRational(r: Rational): string {
   if (r.d === 1) return String(r.n);
   return `${r.n}/${r.d}`;
@@ -718,7 +731,7 @@ function nodesToPoly(nodes: MathNode[], variable: string): Poly | null {
 
   const nodePoly = (n: MathNode): Poly | null => {
     if (n.type === 'number') {
-      const r = makeRational(Number(n.value), 1);
+      const r = numberStringToRational(n.value);
       if (!r) return null;
       return r.n === 0 ? new Map() : new Map([[0, r]]);
     }
@@ -753,8 +766,18 @@ function nodesToPoly(nodes: MathNode[], variable: string): Poly | null {
   for (const n of nodes) {
     if (n.type === 'op') {
       const sym = n.symbol;
-      if (sym === '+' || sym === '−' || sym === '-' || sym === '×' || sym === '·') {
-        tokens.push({ kind: 'op', op: sym === '−' ? '-' : sym === '×' || sym === '·' ? '*' : sym });
+      if (sym === '+' || sym === '−' || sym === '-' || sym === '×' || sym === '·' || sym === '*' || sym === '÷' || sym === '/') {
+        tokens.push({
+          kind: 'op',
+          op:
+            sym === '−'
+              ? '-'
+              : sym === '×' || sym === '·'
+                ? '*'
+                : sym === '÷'
+                  ? '/'
+                  : sym,
+        });
         prevWasPoly = false;
         continue;
       }
@@ -791,11 +814,19 @@ function nodesToPoly(nodes: MathNode[], variable: string): Poly | null {
     if (!left) return null;
     while (pos < tokens.length) {
       const tok = tokens[pos];
-      if (tok.kind !== 'op' || tok.op !== '*') break;
+      if (tok.kind !== 'op' || (tok.op !== '*' && tok.op !== '/')) break;
       pos += 1;
       const right = parseUnary();
       if (!right) return null;
-      left = polyMul(left, right);
+      if (tok.op === '/') {
+        if (Array.from(right.keys()).some((exp) => exp !== 0)) return null;
+        const scalar = right.get(0);
+        if (!scalar || scalar.n === 0) return null;
+        const inv: Poly = new Map([[0, { n: scalar.d, d: scalar.n }]]);
+        left = polyMul(left, inv);
+      } else {
+        left = polyMul(left, right);
+      }
       if (!left) return null;
     }
     return left;
@@ -927,8 +958,326 @@ function shiftPolyDistractors(p: Poly, variable: string, plusC: boolean): string
   return Array.from(alts);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Exact linear system solver (2x2 & 3x3)                                     */
+/* -------------------------------------------------------------------------- */
+
+interface LinearExpr {
+  c: Rational;
+  v: Rational[];
+}
+
+function zeroLinear(n: number): LinearExpr {
+  return { c: { n: 0, d: 1 }, v: Array.from({ length: n }, () => ({ n: 0, d: 1 })) };
+}
+
+function isConstantLinear(expr: LinearExpr): boolean {
+  return expr.v.every((coeff) => coeff.n === 0);
+}
+
+function addLinear(a: LinearExpr, b: LinearExpr, sign = 1): LinearExpr | null {
+  const scaledC: Rational = { n: b.c.n * sign, d: b.c.d };
+  const c = addR(a.c, scaledC);
+  if (!c) return null;
+  const v: Rational[] = [];
+  for (let i = 0; i < a.v.length; i += 1) {
+    const next = addR(a.v[i], { n: b.v[i].n * sign, d: b.v[i].d });
+    if (!next) return null;
+    v.push(next);
+  }
+  return { c, v };
+}
+
+function scaleLinear(expr: LinearExpr, factor: Rational): LinearExpr | null {
+  const c = mulR(expr.c, factor);
+  if (!c) return null;
+  const v: Rational[] = [];
+  for (let i = 0; i < expr.v.length; i += 1) {
+    const next = mulR(expr.v[i], factor);
+    if (!next) return null;
+    v.push(next);
+  }
+  return { c, v };
+}
+
+function nodesToLinearExpr(nodes: MathNode[], vars: string[]): LinearExpr | null {
+  type LTok = { kind: 'lin'; expr: LinearExpr } | { kind: 'op'; op: string };
+  const tokens: LTok[] = [];
+  let prevWasExpr = false;
+
+  const nodeToLinear = (n: MathNode): LinearExpr | null => {
+    if (n.type === 'number') {
+      const r = numberStringToRational(n.value);
+      if (!r) return null;
+      const out = zeroLinear(vars.length);
+      out.c = r;
+      return out;
+    }
+    if (n.type === 'var') {
+      const idx = vars.indexOf(n.symbol);
+      if (idx === -1) return null;
+      const out = zeroLinear(vars.length);
+      out.v[idx] = { n: 1, d: 1 };
+      return out;
+    }
+    if (n.type === 'fraction') {
+      const num = nodesToLinearExpr(n.num, vars);
+      const den = nodesToLinearExpr(n.den, vars);
+      if (!num || !den || !isConstantLinear(den) || den.c.n === 0) return null;
+      return scaleLinear(num, { n: den.c.d, d: den.c.n });
+    }
+    if (n.type === 'parens' && n.style !== '||') {
+      return nodesToLinearExpr(n.content, vars);
+    }
+    if (n.type === 'power') {
+      const expR = evalRationalExact(n.exp, {});
+      if (!expR || expR.d !== 1) return null;
+      if (expR.n === 0) {
+        const one = zeroLinear(vars.length);
+        one.c = { n: 1, d: 1 };
+        return one;
+      }
+      if (expR.n === 1) return nodesToLinearExpr(n.base, vars);
+      const baseConst = evalRationalExact(n.base, {});
+      if (!baseConst || Math.abs(expR.n) > 10) return null;
+      const p = Math.abs(expR.n);
+      const num = Math.pow(baseConst.n, p);
+      const den = Math.pow(baseConst.d, p);
+      const r = expR.n > 0 ? makeRational(num, den) : makeRational(den, num);
+      if (!r) return null;
+      const out = zeroLinear(vars.length);
+      out.c = r;
+      return out;
+    }
+    return null;
+  };
+
+  for (const n of nodes) {
+    if (n.type === 'op') {
+      const sym = n.symbol;
+      if (sym === '+' || sym === '−' || sym === '-' || sym === '×' || sym === '·' || sym === '*' || sym === '÷' || sym === '/') {
+        tokens.push({
+          kind: 'op',
+          op:
+            sym === '−'
+              ? '-'
+              : sym === '×' || sym === '·'
+                ? '*'
+                : sym === '÷'
+                  ? '/'
+                  : sym,
+        });
+        prevWasExpr = false;
+        continue;
+      }
+      return null;
+    }
+    const expr = nodeToLinear(n);
+    if (!expr) return null;
+    if (prevWasExpr) tokens.push({ kind: 'op', op: '*' });
+    tokens.push({ kind: 'lin', expr });
+    prevWasExpr = true;
+  }
+
+  if (tokens.length === 0) return null;
+  let pos = 0;
+
+  const parseUnary = (): LinearExpr | null => {
+    const t = tokens[pos];
+    if (!t) return null;
+    if (t.kind === 'op' && (t.op === '-' || t.op === '+')) {
+      pos += 1;
+      const inner = parseUnary();
+      if (!inner) return null;
+      return t.op === '-' ? addLinear(zeroLinear(vars.length), inner, -1) : inner;
+    }
+    if (t.kind === 'lin') {
+      pos += 1;
+      return t.expr;
+    }
+    return null;
+  };
+
+  const parseTerm = (): LinearExpr | null => {
+    let left = parseUnary();
+    if (!left) return null;
+    while (pos < tokens.length) {
+      const tok = tokens[pos];
+      if (tok.kind !== 'op' || (tok.op !== '*' && tok.op !== '/')) break;
+      pos += 1;
+      const right = parseUnary();
+      if (!right) return null;
+      if (tok.op === '/') {
+        if (!isConstantLinear(right) || right.c.n === 0) return null;
+        left = scaleLinear(left, { n: right.c.d, d: right.c.n });
+      } else if (isConstantLinear(left)) {
+        left = scaleLinear(right, left.c);
+      } else if (isConstantLinear(right)) {
+        left = scaleLinear(left, right.c);
+      } else {
+        return null;
+      }
+      if (!left) return null;
+    }
+    return left;
+  };
+
+  let left = parseTerm();
+  if (!left) return null;
+  while (pos < tokens.length) {
+    const t = tokens[pos];
+    if (t.kind === 'op' && (t.op === '+' || t.op === '-')) {
+      pos += 1;
+      const right = parseTerm();
+      if (!right) return null;
+      left = addLinear(left, right, t.op === '+' ? 1 : -1);
+      if (!left) return null;
+    } else return null;
+  }
+  return left;
+}
+
+export function parseLinearEquation(
+  nodes: MathNode[],
+  vars: string[]
+): { coeffs: Rational[]; rhs: Rational } | null {
+  const eqIndex = nodes.findIndex((n) => n.type === 'op' && n.symbol === '=');
+  if (eqIndex <= 0 || eqIndex >= nodes.length - 1) return null;
+  const lhs = nodes.slice(0, eqIndex);
+  const rhs = nodes.slice(eqIndex + 1);
+  if (rhs.some((n) => n.type === 'op' && n.symbol === '=')) return null;
+  const lExpr = nodesToLinearExpr(lhs, vars);
+  const rExpr = nodesToLinearExpr(rhs, vars);
+  if (!lExpr || !rExpr) return null;
+  const diff = addLinear(lExpr, rExpr, -1);
+  if (!diff) return null;
+  return {
+    coeffs: diff.v,
+    rhs: { n: -diff.c.n, d: diff.c.d },
+  };
+}
+
+export function solveLinearSystem(eqs: MathNode[][], vars: string[]): Rational[] | null {
+  const n = vars.length;
+  if (n === 0 || eqs.length !== n) return null;
+  const matrix: Rational[][] = [];
+  for (const eq of eqs) {
+    const parsed = parseLinearEquation(eq, vars);
+    if (!parsed) return null;
+    matrix.push([...parsed.coeffs, parsed.rhs]);
+  }
+
+  for (let col = 0; col < n; col += 1) {
+    let pivotRow = -1;
+    let bestAbs = 0;
+    for (let r = col; r < n; r += 1) {
+      const val = Math.abs(rationalToNumber(matrix[r][col]));
+      if (matrix[r][col].n !== 0 && val > bestAbs) {
+        bestAbs = val;
+        pivotRow = r;
+      }
+    }
+    if (pivotRow === -1) return null;
+    if (pivotRow !== col) {
+      const tmp = matrix[col];
+      matrix[col] = matrix[pivotRow];
+      matrix[pivotRow] = tmp;
+    }
+
+    const pivot = matrix[col][col];
+    for (let j = col; j <= n; j += 1) {
+      const scaled = divR(matrix[col][j], pivot);
+      if (!scaled) return null;
+      matrix[col][j] = scaled;
+    }
+
+    for (let r = 0; r < n; r += 1) {
+      if (r === col) continue;
+      const factor = matrix[r][col];
+      if (factor.n === 0) continue;
+      for (let j = col; j <= n; j += 1) {
+        const prod = mulR(factor, matrix[col][j]);
+        if (!prod) return null;
+        const next = subR(matrix[r][j], prod);
+        if (!next) return null;
+        matrix[r][j] = next;
+      }
+    }
+  }
+
+  return matrix.map((row) => row[n]);
+}
+
+function formatSystemSolution(vars: string[], vals: Rational[]): string {
+  return vars.map((v, i) => `${v} = ${formatRational(vals[i])}`).join(', ');
+}
+
+function buildSystemDistractors(vars: string[], vals: Rational[]): string[] {
+  const correct = formatSystemSolution(vars, vals);
+  const alts = new Set<string>();
+  const add = (candidate: Array<Rational | null>) => {
+    if (candidate.some((v) => !v)) return;
+    const text = formatSystemSolution(vars, candidate as Rational[]);
+    if (text !== correct) alts.add(text);
+  };
+
+  // Swapped coordinates
+  if (vals.length === 2) {
+    add([vals[1], vals[0]]);
+  } else if (vals.length === 3) {
+    add([vals[1], vals[0], vals[2]]);
+    add([vals[0], vals[2], vals[1]]);
+    add([vals[1], vals[2], vals[0]]);
+  }
+
+  // Sign flips
+  vals.forEach((_, idx) => {
+    const copy = vals.map((r, i) => (i === idx ? { n: -r.n, d: r.d } : r));
+    add(copy);
+  });
+  add(vals.map((r) => ({ n: -r.n, d: r.d })));
+
+  // Small shifts on each variable
+  for (const delta of [1, -1, 2, -2]) {
+    vals.forEach((_, idx) => {
+      const copy: Array<Rational | null> = vals.map((r, i) =>
+        i === idx ? addR(r, { n: delta, d: 1 }) : r
+      );
+      add(copy);
+    });
+  }
+
+  // Fraction numerator nudge
+  if (vals.some((r) => r.d !== 1)) {
+    vals.forEach((r, idx) => {
+      if (r.d !== 1) {
+        add(vals.map((orig, i) => (i === idx ? makeRational(r.n + 1, r.d) : orig)));
+        add(vals.map((orig, i) => (i === idx ? makeRational(r.n - 1, r.d) : orig)));
+      }
+    });
+  }
+
+  return Array.from(alts);
+}
+
 export function evaluateExpression(nodes: MathNode[]): EvalResult | null {
   if (nodes.length === 0) return null;
+
+  // 0) System of linear equations (2x2 or 3x3)
+  if (nodes.length === 1 && nodes[0].type === 'system') {
+    const sys = nodes[0];
+    const eqs = sys.eq3 !== undefined ? [sys.eq1, sys.eq2, sys.eq3] : [sys.eq1, sys.eq2];
+    const vars = eqs.length === 3 ? ['x', 'y', 'z'] : ['x', 'y'];
+    const sol = solveLinearSystem(eqs, vars);
+    if (sol) {
+      return {
+        kind: 'symbolic',
+        text: formatSystemSolution(vars, sol),
+        altDistractors: buildSystemDistractors(vars, sol),
+      };
+    }
+    return null;
+  }
 
   // 1) Linear equation with single '=' in x (e.g. A x + B = C)
   const eqIndex = nodes.findIndex((n) => n.type === 'op' && n.symbol === '=');
@@ -1102,7 +1451,7 @@ function buildNumericDistractors(
  */
 export function isExpressionEvaluatable(expression: MathNode[]): boolean {
   if (expression.length === 0) return false;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     const rng = createSeededRng(`EVAL_CHECK::${attempt}`);
     const { values } = solveSlots(expression, rng);
     const resolved = substituteSlots(expression, values);
@@ -1118,8 +1467,8 @@ export function generateSingleQuestion(
   rng: () => number
 ): GeneratedQuestion {
   const letters: OptionLetter[] = OPTION_LETTERS.slice(0, optionCount);
-  const { values, warning } = solveSlots(question.expression, rng);
-  const resolvedExpression = substituteSlots(question.expression, values);
+  let { values, warning } = solveSlots(question.expression, rng);
+  let resolvedExpression = substituteSlots(question.expression, values);
 
   // Open-ended question mode (only allowed when the expression cannot be evaluated)
   if (question.answerMode === 'open') {
@@ -1172,7 +1521,26 @@ export function generateSingleQuestion(
   }
 
   // Automatic evaluation mode
-  const evaluated = evaluateExpression(resolvedExpression);
+  let evaluated = evaluateExpression(resolvedExpression);
+  // For parametric linear systems, retry random draws if a singular determinant happens
+  if (
+    !evaluated &&
+    question.expression.length === 1 &&
+    question.expression[0].type === 'system'
+  ) {
+    for (let retry = 0; retry < 30; retry += 1) {
+      const nextDraw = solveSlots(question.expression, rng);
+      const nextResolved = substituteSlots(question.expression, nextDraw.values);
+      const nextEval = evaluateExpression(nextResolved);
+      if (nextEval) {
+        values = nextDraw.values;
+        warning = nextDraw.warning;
+        resolvedExpression = nextResolved;
+        evaluated = nextEval;
+        break;
+      }
+    }
+  }
   if (!evaluated) {
     // Gracefully fall back to manual options if defined, else flag uncomputed
     const fallbackOpts: GeneratedOption[] = letters.map((letter) => {

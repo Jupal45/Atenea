@@ -79,11 +79,11 @@ function renderUnicodeGlyph(sym: string, sizePt: number, italic = true): GlyphIm
 // Symbols drawn with clean vector primitives so printed PDFs never show missing glyphs
 const VECTOR_SYMBOLS = new Set([
   '−',
-  '−',
   '-',
   '+',
   '×',
   '·',
+  '÷',
   '=',
   '≠',
   '<',
@@ -125,6 +125,7 @@ function symbolWidth(sym: string, em: number): number {
     case '−':
     case '-':
     case '×':
+    case '÷':
     case '=':
     case '≠':
     case '<':
@@ -171,6 +172,12 @@ function drawVectorSymbol(
     case '·':
       doc.setFillColor(24, 24, 27);
       doc.circle(cx, cy, Math.max(0.28, em * 0.075), 'F');
+      return;
+    case '÷':
+      doc.line(cx - r, cy, cx + r, cy);
+      doc.setFillColor(24, 24, 27);
+      doc.circle(cx, cy - r * 0.58, Math.max(0.26, em * 0.072), 'F');
+      doc.circle(cx, cy + r * 0.58, Math.max(0.26, em * 0.072), 'F');
       return;
     case '°':
       doc.circle(cx, baselineY - em * 0.62, em * 0.1, 'S');
@@ -255,10 +262,17 @@ function drawVectorSymbol(
       doc.line(cx - r * 0.35, cy - r * 0.55, cx - r * 0.45, cy + r * 0.85);
       doc.line(cx + r * 0.35, cy - r * 0.55, cx + r * 0.4, cy + r * 0.85);
       return;
-    case '∂':
+    case '∂': {
+      const g = renderUnicodeGlyph('∂', em / PT_TO_MM, false);
+      if (g) {
+        const topY = baselineY - g.heightMm * 0.73;
+        doc.addImage(g.dataUrl, 'PNG', x + (w - g.widthMm) / 2, topY, g.widthMm, g.heightMm, undefined, 'FAST');
+        return;
+      }
       setSerif(doc, em / PT_TO_MM, true);
       doc.text('d', x + w * 0.15, baselineY);
       return;
+    }
     case '∈':
     case '∉':
       doc.lines(
@@ -581,9 +595,14 @@ function measureMathNode(doc: jsPDF, node: MathNode, sizePt: number): MathBox {
       };
     }
     case 'derivative': {
-      const opTop = node.kind === 'second' ? `d²` : node.kind === 'partial' ? `d` : 'd';
-      const opBot = node.kind === 'second' ? `d${node.variable}²` : `d${node.variable}`;
-      const opW = Math.max(measureText(doc, opTop, sizePt * 0.85, true), measureText(doc, opBot, sizePt * 0.85, true)) + em * 0.32;
+      const isPartial = node.kind === 'partial';
+      const opTopW = isPartial
+        ? symbolWidth('∂', em * 0.85)
+        : measureText(doc, node.kind === 'second' ? 'd²' : 'd', sizePt * 0.85, true);
+      const opBotW = isPartial
+        ? symbolWidth('∂', em * 0.85) + measureText(doc, node.variable, sizePt * 0.85, true)
+        : measureText(doc, node.kind === 'second' ? `d${node.variable}²` : `d${node.variable}`, sizePt * 0.85, true);
+      const opW = Math.max(opTopW, opBotW) + em * 0.32;
       const exprB = measureMathList(doc, node.expr, sizePt);
       const pw = em * 0.32;
       return {
@@ -661,6 +680,22 @@ function measureMathNode(doc: jsPDF, node: MathNode, sizePt: number): MathBox {
         width: pw * 2 + col1 + colGap + col2 + em * 0.16,
         ascent: rowH + em * 0.28,
         descent: rowH - em * 0.28,
+      };
+    }
+    case 'system': {
+      const rows = node.eq3 !== undefined ? [node.eq1, node.eq2, node.eq3] : [node.eq1, node.eq2];
+      const rowSize = sizePt * 0.9;
+      const boxes = rows.map((r) => measureMathList(doc, r, rowSize));
+      const maxW = Math.max(...boxes.map((b) => b.width));
+      const rowGap = em * 0.38;
+      const totalH =
+        boxes.reduce((sum, b) => sum + b.ascent + b.descent, 0) + (boxes.length - 1) * rowGap;
+      const axis = em * 0.28;
+      const pw = em * 0.52;
+      return {
+        width: pw + maxW + em * 0.18,
+        ascent: totalH / 2 + axis + em * 0.08,
+        descent: Math.max(em * 0.2, totalH / 2 - axis + em * 0.08),
       };
     }
   }
@@ -858,17 +893,36 @@ function drawMathNode(
       return dX + measureText(doc, `d${node.variable}`, sizePt, true) - x;
     }
     case 'derivative': {
+      const isPartial = node.kind === 'partial';
+      const opSize = sizePt * 0.85;
+      const opEm = em * 0.85;
       const opTop = node.kind === 'second' ? 'd²' : 'd';
       const opBot = node.kind === 'second' ? `d${node.variable}²` : `d${node.variable}`;
-      const opTopW = measureText(doc, opTop, sizePt * 0.85, true);
-      const opBotW = measureText(doc, opBot, sizePt * 0.85, true);
+      const pSymW = symbolWidth('∂', opEm);
+      const opTopW = isPartial ? pSymW : measureText(doc, opTop, opSize, true);
+      const opBotW = isPartial
+        ? pSymW + measureText(doc, node.variable, opSize, true)
+        : measureText(doc, opBot, opSize, true);
       const opW = Math.max(opTopW, opBotW) + em * 0.32;
       const barY = baselineY - em * 0.26;
-      setSerif(doc, sizePt * 0.85, true);
-      doc.text(opTop, x + (opW - opTopW) / 2, barY - em * 0.18);
+      if (isPartial) {
+        drawVectorSymbol(doc, '∂', x + (opW - opTopW) / 2, barY - em * 0.18, opEm);
+      } else {
+        setSerif(doc, opSize, true);
+        doc.text(opTop, x + (opW - opTopW) / 2, barY - em * 0.18);
+      }
       doc.setLineWidth(Math.max(0.22, em * 0.055));
       doc.line(x + em * 0.06, barY, x + opW - em * 0.06, barY);
-      doc.text(opBot, x + (opW - opBotW) / 2, barY + em * 0.68);
+      if (isPartial) {
+        const botX = x + (opW - opBotW) / 2;
+        const botY = barY + em * 0.68;
+        drawVectorSymbol(doc, '∂', botX, botY, opEm);
+        setSerif(doc, opSize, true);
+        doc.text(node.variable, botX + pSymW, botY);
+      } else {
+        setSerif(doc, opSize, true);
+        doc.text(opBot, x + (opW - opBotW) / 2, barY + em * 0.68);
+      }
       const exprB = measureMathList(doc, node.expr, sizePt);
       const pw = em * 0.32;
       const topY = baselineY - exprB.ascent - em * 0.06;
@@ -973,6 +1027,29 @@ function drawMathNode(
       drawMathList(doc, node.d, gx + col1 + colGap + (col2 - d.width) / 2, row2Y, sizePt * 0.85);
       drawParen(doc, ']', gx + col1 + colGap + col2 + em * 0.08, topY, botY, pw);
       return pw * 2 + col1 + colGap + col2 + em * 0.16;
+    }
+    case 'system': {
+      const rows = node.eq3 !== undefined ? [node.eq1, node.eq2, node.eq3] : [node.eq1, node.eq2];
+      const rowSize = sizePt * 0.9;
+      const boxes = rows.map((r) => measureMathList(doc, r, rowSize));
+      const maxW = Math.max(...boxes.map((b) => b.width));
+      const rowGap = em * 0.38;
+      const totalH =
+        boxes.reduce((sum, b) => sum + b.ascent + b.descent, 0) + (boxes.length - 1) * rowGap;
+      const axis = em * 0.28;
+      const topY = baselineY - axis - totalH / 2 - em * 0.04;
+      const botY = baselineY - axis + totalH / 2 + em * 0.04;
+      const pw = em * 0.52;
+      drawParen(doc, '{', x, topY, botY, pw);
+      let curTop = baselineY - axis - totalH / 2;
+      const rowX = x + pw + em * 0.1;
+      rows.forEach((r, idx) => {
+        const b = boxes[idx];
+        const rowBaseline = curTop + b.ascent;
+        drawMathList(doc, r, rowX, rowBaseline, rowSize);
+        curTop += b.ascent + b.descent + rowGap;
+      });
+      return pw + maxW + em * 0.18;
     }
   }
 }

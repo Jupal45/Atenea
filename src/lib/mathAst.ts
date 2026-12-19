@@ -190,6 +190,58 @@ export function createMatrix2Node(): MathNode {
   };
 }
 
+export function createSystemNode(
+  rows: 2 | 3 = 2,
+  rootNodes: MathNode[] = [],
+  prefillLinear = true
+): MathNode {
+  if (!prefillLinear) {
+    return rows === 3
+      ? { id: makeNodeId('sys'), type: 'system', eq1: [], eq2: [], eq3: [] }
+      : { id: makeNodeId('sys'), type: 'system', eq1: [], eq2: [] };
+  }
+
+  const acc: MathNode[] = [...rootNodes];
+  const takeSlot = (maxVal: number): MathNode => {
+    const label = nextSlotLabel(acc);
+    const slot = createSlotNode(label, { min: 2, max: maxVal, allowZero: false });
+    acc.push(slot);
+    return slot;
+  };
+
+  const makeVar = (symbol: string): MathNode => ({ id: makeNodeId('var'), type: 'var', symbol });
+  const makeOp = (symbol: string): MathNode => ({ id: makeNodeId('op'), type: 'op', symbol });
+
+  const buildRow = (vars: string[], rhsMax: number): MathNode[] => {
+    const row: MathNode[] = [];
+    vars.forEach((v, idx) => {
+      if (idx > 0) row.push(makeOp('+'));
+      row.push(takeSlot(9), makeVar(v));
+    });
+    row.push(makeOp('='), takeSlot(rhsMax));
+    return row;
+  };
+
+  if (rows === 3) {
+    const vars = ['x', 'y', 'z'];
+    return {
+      id: makeNodeId('sys'),
+      type: 'system',
+      eq1: buildRow(vars, 15),
+      eq2: buildRow(vars, 15),
+      eq3: buildRow(vars, 15),
+    };
+  }
+
+  const vars = ['x', 'y'];
+  return {
+    id: makeNodeId('sys'),
+    type: 'system',
+    eq1: buildRow(vars, 12),
+    eq2: buildRow(vars, 12),
+  };
+}
+
 export function getChildContainerKeys(node: MathNode): string[] {
   switch (node.type) {
     case 'fraction':
@@ -217,6 +269,8 @@ export function getChildContainerKeys(node: MathNode): string[] {
       return ['arg'];
     case 'matrix2':
       return ['a', 'b', 'c', 'd'];
+    case 'system':
+      return node.eq3 !== undefined ? ['eq1', 'eq2', 'eq3'] : ['eq1', 'eq2'];
     default:
       return [];
   }
@@ -465,6 +519,10 @@ export function astToPlainText(nodes: MathNode[]): string {
           return `${n.fn}(${astToPlainText(n.arg)})`;
         case 'matrix2':
           return `[${astToPlainText(n.a)}, ${astToPlainText(n.b)}; ${astToPlainText(n.c)}, ${astToPlainText(n.d)}]`;
+        case 'system': {
+          const rows = n.eq3 !== undefined ? [n.eq1, n.eq2, n.eq3] : [n.eq1, n.eq2];
+          return `{ ${rows.map(astToPlainText).join(' ; ')} }`;
+        }
       }
     })
     .join('')

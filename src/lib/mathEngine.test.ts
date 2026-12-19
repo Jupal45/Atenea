@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankExam, createBlankQuestion } from './storage';
 import {
+  astToPlainText,
+  collectSlots,
   createDerivativeNode,
   createFractionNode,
   createIntegralNode,
   createSlotNode,
   createSumNode,
+  createSystemNode,
   substituteSlots,
 } from './mathAst';
 import {
@@ -14,9 +17,11 @@ import {
   evaluateExpression,
   factorial,
   generateExamVersions,
+  generateSingleQuestion,
   isExpressionEvaluatable,
   solveSlots,
 } from './mathEngine';
+import { estimateQuestionHeightMm } from './pagination';
 import { createSeededRng } from './prng';
 import type { MathNode } from '../types/exam';
 
@@ -339,5 +344,203 @@ test('open-ended questions omit options and set evaluationStatus to open', () =>
     assert.equal(q.correctLetter, null);
     assert.equal(q.correctLabel, 'Revisar despeje y justificación.');
     assert.equal(q.workSpaceLines, 4);
+  }
+});
+
+test('linear equations support division operator and decimals', () => {
+  // (2x + 4) ÷ 2 = 5 => x = 3
+  const divEq: MathNode[] = [
+    {
+      id: 'p1',
+      type: 'parens',
+      style: '()',
+      content: [
+        { id: 'n2', type: 'number', value: '2' },
+        { id: 'vx', type: 'var', symbol: 'x' },
+        { id: 'opP', type: 'op', symbol: '+' },
+        { id: 'n4', type: 'number', value: '4' },
+      ],
+    },
+    { id: 'opD', type: 'op', symbol: '÷' },
+    { id: 'n2b', type: 'number', value: '2' },
+    { id: 'eq', type: 'op', symbol: '=' },
+    { id: 'n5', type: 'number', value: '5' },
+  ];
+  const divRes = evaluateExpression(divEq);
+  assert.ok(divRes && divRes.kind === 'rational');
+  assert.equal(divRes.value.n, 3);
+  assert.equal(divRes.value.d, 1);
+
+  // 0.5x + 1 = 3 => x = 4
+  const decEq: MathNode[] = [
+    { id: 'n05', type: 'number', value: '0.5' },
+    { id: 'vx2', type: 'var', symbol: 'x' },
+    { id: 'opP2', type: 'op', symbol: '+' },
+    { id: 'n1', type: 'number', value: '1' },
+    { id: 'eq2', type: 'op', symbol: '=' },
+    { id: 'n3', type: 'number', value: '3' },
+  ];
+  const decRes = evaluateExpression(decEq);
+  assert.ok(decRes && decRes.kind === 'rational');
+  assert.equal(decRes.value.n, 4);
+  assert.equal(decRes.value.d, 1);
+});
+
+test('2x2 linear systems solve exact integer and fractional answers, and reject singular systems', () => {
+  // 2x + y = 7 ; x - y = 2  => x = 3, y = 1
+  const sys2Int: MathNode = {
+    id: 'sys1',
+    type: 'system',
+    eq1: [
+      { id: 'a1', type: 'number', value: '2' },
+      { id: 'x1', type: 'var', symbol: 'x' },
+      { id: 'p1', type: 'op', symbol: '+' },
+      { id: 'y1', type: 'var', symbol: 'y' },
+      { id: 'e1', type: 'op', symbol: '=' },
+      { id: 'r1', type: 'number', value: '7' },
+    ],
+    eq2: [
+      { id: 'x2', type: 'var', symbol: 'x' },
+      { id: 'm2', type: 'op', symbol: '−' },
+      { id: 'y2', type: 'var', symbol: 'y' },
+      { id: 'e2', type: 'op', symbol: '=' },
+      { id: 'r2', type: 'number', value: '2' },
+    ],
+  };
+  const resInt = evaluateExpression([sys2Int]);
+  assert.ok(resInt && resInt.kind === 'symbolic');
+  assert.equal(resInt.text, 'x = 3, y = 1');
+
+  // Variables on both sides and fractional solution: 2x = 3 - y ; 2x - 2y = 0 => x = 1, y = 1
+  // Use non-trivial fraction: 2x + 3y = 5 ; 4x - y = 3 => y = 1, x = 1; instead: 2x + 2y = 3 ; 2x - 2y = 1 => x = 1, y = 1/2
+  const sys2Frac: MathNode = {
+    id: 'sys2',
+    type: 'system',
+    eq1: [
+      { id: 'fa1', type: 'number', value: '2' },
+      { id: 'fx1', type: 'var', symbol: 'x' },
+      { id: 'fe1', type: 'op', symbol: '=' },
+      { id: 'fr1', type: 'number', value: '3' },
+      { id: 'fm1', type: 'op', symbol: '−' },
+      { id: 'fb1', type: 'number', value: '2' },
+      { id: 'fy1', type: 'var', symbol: 'y' },
+    ],
+    eq2: [
+      { id: 'fa2', type: 'number', value: '2' },
+      { id: 'fx2', type: 'var', symbol: 'x' },
+      { id: 'fm2', type: 'op', symbol: '-' },
+      { id: 'fb2', type: 'number', value: '2' },
+      { id: 'fy2', type: 'var', symbol: 'y' },
+      { id: 'fe2', type: 'op', symbol: '=' },
+      { id: 'fr2', type: 'number', value: '1' },
+    ],
+  };
+  const resFrac = evaluateExpression([sys2Frac]);
+  assert.ok(resFrac && resFrac.kind === 'symbolic');
+  assert.equal(resFrac.text, 'x = 1, y = 1/2');
+
+  // Singular system: x + y = 2 ; 2x + 2y = 4 => null
+  const singular: MathNode = {
+    id: 'sysSing',
+    type: 'system',
+    eq1: [
+      { id: 'sx1', type: 'var', symbol: 'x' },
+      { id: 'sp1', type: 'op', symbol: '+' },
+      { id: 'sy1', type: 'var', symbol: 'y' },
+      { id: 'se1', type: 'op', symbol: '=' },
+      { id: 'sr1', type: 'number', value: '2' },
+    ],
+    eq2: [
+      { id: 'sa2', type: 'number', value: '2' },
+      { id: 'sx2', type: 'var', symbol: 'x' },
+      { id: 'sp2', type: 'op', symbol: '+' },
+      { id: 'sb2', type: 'number', value: '2' },
+      { id: 'sy2', type: 'var', symbol: 'y' },
+      { id: 'se2', type: 'op', symbol: '=' },
+      { id: 'sr2', type: 'number', value: '4' },
+    ],
+  };
+  assert.equal(evaluateExpression([singular]), null);
+});
+
+test('3x3 linear system solves exact rational solution', () => {
+  // x + y + z = 6 ; 2y + 5z = -4 ; 2x + 5y - z = 27 => x = 5, y = 3, z = -2
+  const sys3: MathNode = {
+    id: 'sys3',
+    type: 'system',
+    eq1: [
+      { id: 'a1', type: 'var', symbol: 'x' },
+      { id: 'p1', type: 'op', symbol: '+' },
+      { id: 'b1', type: 'var', symbol: 'y' },
+      { id: 'p2', type: 'op', symbol: '+' },
+      { id: 'c1', type: 'var', symbol: 'z' },
+      { id: 'e1', type: 'op', symbol: '=' },
+      { id: 'r1', type: 'number', value: '6' },
+    ],
+    eq2: [
+      { id: 'a2', type: 'number', value: '2' },
+      { id: 'b2', type: 'var', symbol: 'y' },
+      { id: 'p3', type: 'op', symbol: '+' },
+      { id: 'c2', type: 'number', value: '5' },
+      { id: 'z2', type: 'var', symbol: 'z' },
+      { id: 'e2', type: 'op', symbol: '=' },
+      { id: 'r2', type: 'number', value: '-4' },
+    ],
+    eq3: [
+      { id: 'a3', type: 'number', value: '2' },
+      { id: 'x3', type: 'var', symbol: 'x' },
+      { id: 'p4', type: 'op', symbol: '+' },
+      { id: 'b3', type: 'number', value: '5' },
+      { id: 'y3', type: 'var', symbol: 'y' },
+      { id: 'm3', type: 'op', symbol: '−' },
+      { id: 'z3', type: 'var', symbol: 'z' },
+      { id: 'e3', type: 'op', symbol: '=' },
+      { id: 'r3', type: 'number', value: '27' },
+    ],
+  };
+  const res = evaluateExpression([sys3]);
+  assert.ok(res && res.kind === 'symbolic');
+  assert.equal(res.text, 'x = 5, y = 3, z = -2');
+});
+
+test('parametric 2x2 and 3x3 systems generate valid options, plain text, and pagination height', () => {
+  const sys2 = createSystemNode(2, [], true);
+  const sys3 = createSystemNode(3, [], true);
+
+  assert.equal(collectSlots([sys2]).length, 6);
+  assert.equal(collectSlots([sys3]).length, 12);
+  assert.equal(isExpressionEvaluatable([sys2]), true);
+  assert.equal(isExpressionEvaluatable([sys3]), true);
+  assert.ok(astToPlainText([sys2]).startsWith('{'));
+  assert.ok(astToPlainText([sys3]).includes(';'));
+
+  const q2 = createBlankQuestion();
+  q2.statement = 'Resuelve el sistema 2×2:';
+  q2.expression = [sys2];
+  q2.answerMode = 'auto';
+
+  const q3 = createBlankQuestion();
+  q3.statement = 'Resuelve el sistema 3×3:';
+  q3.expression = [sys3];
+  q3.answerMode = 'auto';
+
+  const rng = createSeededRng('SYS_GEN_TEST');
+  for (let i = 0; i < 15; i += 1) {
+    const g2 = generateSingleQuestion(q2, 1, 4, rng);
+    assert.equal(g2.evaluationStatus, 'exact');
+    assert.equal(g2.options.length, 4);
+    assert.equal(g2.options.filter((o) => o.isCorrect).length, 1);
+    assert.equal(new Set(g2.options.map((o) => o.label)).size, 4);
+    assert.ok(g2.correctLabel.includes('x =') && g2.correctLabel.includes('y ='));
+    assert.ok(Object.values(g2.slotValues).every((v) => v !== 1));
+
+    const g3 = generateSingleQuestion(q3, 2, 4, rng);
+    assert.equal(g3.evaluationStatus, 'exact');
+    assert.equal(g3.options.length, 4);
+    assert.equal(g3.options.filter((o) => o.isCorrect).length, 1);
+    assert.equal(new Set(g3.options.map((o) => o.label)).size, 4);
+    assert.ok(g3.correctLabel.includes('z ='));
+
+    assert.ok(estimateQuestionHeightMm(g3, true, 175) > estimateQuestionHeightMm(g2, true, 175));
   }
 });

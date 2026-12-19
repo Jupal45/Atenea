@@ -16,6 +16,7 @@ import {
   createSqrtNode,
   createSubscriptNode,
   createSumNode,
+  createSystemNode,
   createTrigNode,
   insertNodesAtPath,
   makeNodeId,
@@ -33,7 +34,7 @@ interface MathComposerProps {
 
 type PaletteTab = 'basic' | 'alphabets' | 'structures' | 'calculus' | 'symbols';
 
-const BASIC_OPS = ['+', '−', '×', '=', '≠', '<', '>', '≤', '≥', '±'];
+const BASIC_OPS = ['+', '−', '×', '÷', '=', '≠', '<', '>', '≤', '≥', '±'];
 const LATIN_VARS = ['x', 'y', 'z', 'a', 'b', 'c', 'k', 'm', 'n', 't', 'u', 'v', 'w'];
 const GREEK_VARS = [
   'α', 'β', 'γ', 'δ', 'ε', 'ζ', 'η', 'θ', 'ι', 'κ', 'λ', 'μ',
@@ -143,7 +144,33 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
     onChange(removeLastNodeAtPath(expression, activePath));
   };
 
-  const activeLabel = activePath ? `Editando subespacio (${activePath.containerKey})` : 'Editando expresión principal';
+  const containerLabels: Record<string, string> = {
+    num: 'Numerador',
+    den: 'Denominador',
+    base: 'Base',
+    exp: 'Exponente',
+    sub: 'Subíndice',
+    index: 'Índice',
+    radicand: 'Radicando',
+    content: 'Interior',
+    lower: 'Límite inferior',
+    upper: 'Límite superior',
+    integrand: 'Integrando',
+    expr: 'Expresión',
+    term: 'Término',
+    approach: 'Tendencia',
+    arg: 'Argumento',
+    a: 'Fila 1, Col. 1',
+    b: 'Fila 1, Col. 2',
+    c: 'Fila 2, Col. 1',
+    d: 'Fila 2, Col. 2',
+    eq1: 'Ecuación 1',
+    eq2: 'Ecuación 2',
+    eq3: 'Ecuación 3',
+  };
+  const activeLabel = activePath
+    ? `Editando ${containerLabels[activePath.containerKey] ?? activePath.containerKey}`
+    : 'Editando expresión principal';
 
   return (
     <div className="space-y-4">
@@ -461,6 +488,20 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
                 className="h-8 px-3 bg-white border border-[#E4E4E7] text-xs text-[#18181B] hover:border-[#1D3557] whitespace-nowrap"
               >
                 Matriz 2×2
+              </button>
+              <button
+                type="button"
+                onClick={() => insert([createSystemNode(2, expression, true)])}
+                className="h-8 px-3 bg-white border border-[#E4E4E7] text-xs text-[#18181B] hover:border-[#1D3557] whitespace-nowrap"
+              >
+                Sistema 2×2
+              </button>
+              <button
+                type="button"
+                onClick={() => insert([createSystemNode(3, expression, true)])}
+                className="h-8 px-3 bg-white border border-[#E4E4E7] text-xs text-[#18181B] hover:border-[#1D3557] whitespace-nowrap"
+              >
+                Sistema 3×3
               </button>
             </div>
           )}

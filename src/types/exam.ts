@@ -76,6 +76,13 @@ export type MathNode =
       b: MathNode[];
       c: MathNode[];
       d: MathNode[];
+    }
+  | {
+      id: string;
+      type: 'system';
+      eq1: MathNode[];
+      eq2: MathNode[];
+      eq3?: MathNode[];
     };
 
 export type OptionLetter = 'A' | 'B' | 'C' | 'D' | 'E';

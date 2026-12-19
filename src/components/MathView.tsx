@@ -396,5 +396,42 @@ function MathNodeView({
           <span className="border-r-[1.6px] border-t-[1.6px] border-b-[1.6px] border-[#18181B] w-[0.28em] self-stretch" />
         </span>
       );
+    case 'system': {
+      const rows: Array<{ key: 'eq1' | 'eq2' | 'eq3'; nodes: MathNode[]; placeholder: string }> = [
+        { key: 'eq1', nodes: node.eq1, placeholder: 'ecuación 1' },
+        { key: 'eq2', nodes: node.eq2, placeholder: 'ecuación 2' },
+      ];
+      if (node.eq3 !== undefined) {
+        rows.push({ key: 'eq3', nodes: node.eq3, placeholder: 'ecuación 3' });
+      }
+      return (
+        <span className="inline-flex items-stretch mx-1 align-middle">
+          <svg
+            viewBox="0 0 12 40"
+            preserveAspectRatio="none"
+            className="w-[0.55em] self-stretch shrink-0 text-[#18181B]"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M10.5 1.5C7 1.5 6 4 6 7.5V15.5C6 18 4.5 19.5 1.5 20C4.5 20.5 6 22 6 24.5V32.5C6 36 7 38.5 10.5 38.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className="inline-flex flex-col items-start justify-center gap-1.5 pl-1 pr-0.5 py-0.5 text-[0.9em]">
+            {rows.map((r) => (
+              <MathZone
+                key={r.key}
+                {...zoneProps(r.key, r.nodes, r.placeholder)}
+                className="justify-start"
+              />
+            ))}
+          </span>
+        </span>
+      );
+    }
   }
 }

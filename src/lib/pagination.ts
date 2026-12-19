@@ -21,6 +21,15 @@ function maxExpressionDepthHeightMm(nodes: MathNode[]): number {
       case 'matrix2':
         h = Math.max(h, 18);
         break;
+      case 'system': {
+        const rows = n.eq3 !== undefined ? [n.eq1, n.eq2, n.eq3] : [n.eq1, n.eq2];
+        const sumH =
+          rows.reduce((sum, r) => sum + Math.max(9, maxExpressionDepthHeightMm(r) * 0.92), 0) +
+          (rows.length - 1) * 3.5 +
+          2;
+        h = Math.max(h, sumH);
+        break;
+      }
       case 'sqrt':
         h = Math.max(h, 12 + Math.max(0, maxExpressionDepthHeightMm(n.radicand) - 9) * 0.6);
         break;
