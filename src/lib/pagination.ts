@@ -1,5 +1,6 @@
 import type { GeneratedQuestion, MathNode } from '../types/exam';
 import { DEFAULT_STOP_MESSAGE } from './coverStyle';
+import { getFigureBlockHeightMm } from './geometryCatalog';
 
 export type PrintPreviewPage =
   | { kind: 'questions'; pageNum: number; questions: GeneratedQuestion[] }
@@ -67,6 +68,7 @@ export function estimateQuestionHeightMm(
   const stmtText = q.statement.trim() || 'Resuelve:';
   const stmtLines = Math.max(1, Math.ceil(stmtText.length / charsPerLine));
   const exprH = q.resolvedExpression.length > 0 ? maxExpressionDepthHeightMm(q.resolvedExpression) + 4 : 0;
+  const figureH = getFigureBlockHeightMm(q.figure);
   const isOpen = q.evaluationStatus === 'open';
   const optionsRows = showOptionsOnExam && !isOpen ? Math.ceil(q.options.length / 2) : 0;
   const workH = (q.workSpaceLines || 0) * 6 + (q.workSpaceLines > 0 ? 3 : 0);
@@ -76,6 +78,7 @@ export function estimateQuestionHeightMm(
     6 +
     stmtLines * 5 +
     exprH +
+    figureH +
     (isOpen ? 6 : optionsRows * 6 + (optionsRows > 0 ? 3 : 0)) +
     workH +
     7

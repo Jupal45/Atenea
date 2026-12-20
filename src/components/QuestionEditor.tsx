@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Copy, OctagonAlert, Plus, Trash2 } from 'lucide-react';
-import type { OptionLetter, Question } from '../types/exam';
+import { ArrowDown, ArrowUp, Box, Copy, OctagonAlert, Plus, Trash2 } from 'lucide-react';
+import type { GeometryFigureId, OptionLetter, Question } from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
 import { DEFAULT_STOP_MESSAGE } from '../lib/coverStyle';
+import { createDefaultQuestionFigure, getFigureDef } from '../lib/geometryCatalog';
 import { createBlankQuestion } from '../lib/storage';
 import { astToPlainText, collectSlots } from '../lib/mathAst';
 import { generateSingleQuestion, isExpressionEvaluatable } from '../lib/mathEngine';
 import { createSeededRng } from '../lib/prng';
+import { GeometryGalleryModal } from './GeometryGalleryModal';
 import { MathComposer } from './MathComposer';
 import { MathView } from './MathView';
+import { QuestionFigureCard } from './QuestionFigureCard';
 
 interface QuestionEditorProps {
   questions: Question[];
@@ -19,6 +22,7 @@ interface QuestionEditorProps {
 export function QuestionEditor({ questions, optionCount, onChange }: QuestionEditorProps) {
   const [selectedId, setSelectedId] = useState<string | null>(questions[0]?.id ?? null);
   const [previewTick, setPreviewTick] = useState(1);
+  const [figureGalleryOpen, setFigureGalleryOpen] = useState(false);
 
   const activeQuestion =
     questions.find((q) => q.id === selectedId) ?? questions[0] ?? null;
@@ -170,6 +174,14 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                         <span>
                           {slotCount > 0 ? `${slotCount} variable${slotCount === 1 ? '' : 's'}` : 'Texto fijo'}
                         </span>
+                        {q.figure && getFigureDef(q.figure.id) && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#1D3557]">
+                              Figura {getFigureDef(q.figure.id)!.dimension.toUpperCase()}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </button>
 
@@ -320,6 +332,41 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                   handleUpdate(activeQuestion.id, patch);
                 }}
               />
+            </div>
+
+            {/* 2D / 3D geometric figure gallery attachment */}
+            <div className="pt-5 border-t border-[#E4E4E7] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-medium text-[#52525B]">
+                    Figura geométrica 2D / 3D (opcional)
+                  </span>
+                  <p className="text-[11px] text-[#71717A]">
+                    Agrega diagramas vectoriales para problemas de áreas, perímetros o volúmenes.
+                  </p>
+                </div>
+                {!activeQuestion.figure && (
+                  <button
+                    type="button"
+                    onClick={() => setFigureGalleryOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] transition-colors whitespace-nowrap"
+                  >
+                    <Box className="w-3.5 h-3.5 text-[#1D3557]" />
+                    <span>Galería de figuras</span>
+                  </button>
+                )}
+              </div>
+
+              {activeQuestion.figure && (
+                <QuestionFigureCard
+                  figure={activeQuestion.figure}
+                  onChange={(nextFigure) =>
+                    handleUpdate(activeQuestion.id, { figure: nextFigure })
+                  }
+                  onOpenGallery={() => setFigureGalleryOpen(true)}
+                  onRemove={() => handleUpdate(activeQuestion.id, { figure: undefined })}
+                />
+              )}
             </div>
 
             {/* Answer options configuration */}
@@ -579,6 +626,25 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
           </div>
         )}
       </div>
+
+      <GeometryGalleryModal
+        open={figureGalleryOpen}
+        selectedId={activeQuestion?.figure?.id}
+        onClose={() => setFigureGalleryOpen(false)}
+        onSelect={(figureId: GeometryFigureId) => {
+          if (activeQuestion) {
+            const nextFigure = createDefaultQuestionFigure(figureId, {
+              size: activeQuestion.figure?.size,
+              align: activeQuestion.figure?.align,
+              caption: activeQuestion.figure?.caption,
+              showLabels: activeQuestion.figure?.showLabels,
+              shaded: activeQuestion.figure?.shaded,
+            });
+            handleUpdate(activeQuestion.id, { figure: nextFigure });
+          }
+          setFigureGalleryOpen(false);
+        }}
+      />
     </div>
   );
 }

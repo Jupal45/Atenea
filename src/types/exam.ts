@@ -96,10 +96,52 @@ export interface ManualOption {
   text: string;
 }
 
+export type GeometryFigureId =
+  | 'square'
+  | 'rectangle'
+  | 'triangle'
+  | 'right-triangle'
+  | 'parallelogram'
+  | 'trapezoid'
+  | 'rhombus'
+  | 'circle'
+  | 'sector'
+  | 'regular-pentagon'
+  | 'regular-hexagon'
+  | 'cube'
+  | 'rectangular-prism'
+  | 'triangular-prism'
+  | 'cylinder'
+  | 'cone'
+  | 'sphere'
+  | 'hemisphere'
+  | 'square-pyramid'
+  | 'triangular-pyramid';
+
+export type GeometryDimension = '2d' | '3d';
+export type FigureSize = 'sm' | 'md' | 'lg';
+export type FigureAlign = 'left' | 'center';
+
+export interface QuestionFigure {
+  id: GeometryFigureId;
+  /** Optional custom dimension label overrides keyed by param key (e.g. { b: '12 cm', h: '8 cm' }) */
+  labels: Record<string, string>;
+  /** Optional short caption printed under the figure */
+  caption?: string;
+  size: FigureSize;
+  align: FigureAlign;
+  /** Whether to draw dimension labels on the figure (default true) */
+  showLabels?: boolean;
+  /** Whether to apply subtle geometric shading to faces (default true) */
+  shaded?: boolean;
+}
+
 export interface Question {
   id: string;
   statement: string;
   expression: MathNode[];
+  /** Optional 2D or 3D geometric figure attached to this question */
+  figure?: QuestionFigure;
   points: number;
   workSpaceLines: number;
   answerMode: AnswerMode;
@@ -234,6 +276,7 @@ export interface GeneratedQuestion {
   number: number;
   statement: string;
   resolvedExpression: MathNode[];
+  figure?: QuestionFigure;
   slotValues: Record<string, number>;
   points: number;
   workSpaceLines: number;

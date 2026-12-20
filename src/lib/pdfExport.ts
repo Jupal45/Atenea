@@ -19,6 +19,8 @@ import {
   pdfFontFor,
 } from './coverStyle';
 import { astToPlainText } from './mathAst';
+import { getFigureBlockHeightMm } from './geometryCatalog';
+import { drawQuestionFigurePdf } from './pdfGeometry';
 import { drawMathList, measureMathList } from './pdfMath';
 
 const PT_TO_MM = 0.352778;
@@ -1014,11 +1016,13 @@ function drawQuestionsPages(
       exam.exportSettings.showOptionsOnExam && !isOpen
         ? Math.ceil(q.options.length / 2)
         : 0;
+    const figureH = getFigureBlockHeightMm(q.figure);
     const estimatedHeight =
       (hasSectionTitle ? 14 : 0) +
       10 +
       stmtLines.length * 5.2 +
       (mathBox ? mathBox.ascent + mathBox.descent + 8 : 0) +
+      figureH +
       (isOpen ? 7 : optionsRows * 6.5) +
       q.workSpaceLines * 6.5 +
       8;
@@ -1072,6 +1076,11 @@ function drawQuestionsPages(
       y = baselineY + fitted.descent + 5.5;
     } else {
       y += 3;
+    }
+
+    if (q.figure) {
+      const usedFigH = drawQuestionFigurePdf(doc, q.figure, margin + 8, innerW - 8, y);
+      y += usedFigH;
     }
 
     if (isOpen) {

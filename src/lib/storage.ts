@@ -4,6 +4,7 @@ import {
   mergeCoverTypography,
   normalizeCoverExtraTexts,
 } from './coverStyle';
+import { normalizeQuestionFigure } from './geometryCatalog';
 import { generateRandomSeed } from './prng';
 
 const GALLERY_STORAGE_KEY = 'apeironite.exams.v1';
@@ -115,6 +116,12 @@ export function normalizeExam(exam: Exam): Exam {
       typography: mergeCoverTypography(exam.cover?.typography),
       extraTexts: normalizeCoverExtraTexts(exam.cover?.extraTexts),
     },
+    questions: Array.isArray(exam.questions)
+      ? exam.questions.map((q) => {
+          const normalizedFig = normalizeQuestionFigure(q.figure);
+          return normalizedFig ? { ...q, figure: normalizedFig } : { ...q, figure: undefined };
+        })
+      : [],
     exportSettings: { ...exam.exportSettings, versionCount, examsPerFolder },
   };
 }
