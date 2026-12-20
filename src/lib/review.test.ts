@@ -149,3 +149,49 @@ test('buildReviewItems grades objective questions exactly and keeps open-ended q
   assert.equal(summary.reviewProgressPercent, 100);
   assert.equal(summary.isComplete, true);
 });
+
+test('buildReviewItems prioritizes reference answer key sheet when preferResponseKey is true', () => {
+  const exam = createBlankExam();
+  exam.exportSettings.seed = 'KEYREF';
+  exam.exportSettings.versionCount = 1;
+
+  const q1 = createBlankQuestion();
+  q1.points = 2;
+  q1.statement = 'Pregunta con clave en hoja física';
+  q1.expression = [];
+  q1.answerMode = 'manual';
+  q1.manualCorrect = 'A';
+
+  exam.questions = [q1];
+  const [ver] = generateExamVersions(exam);
+
+  const payload: ServerReviewResponse = {
+    sheetExamCode: ver.uniqueCode,
+    pdfExamCode: ver.uniqueCode,
+    studentName: null,
+    notes: null,
+    questions: [
+      {
+        number: 1,
+        points: 2,
+        isOpenEnded: false,
+        statementSummary: 'Pregunta',
+        detectedMark: 'D',
+        correctOption: 'D', // detected from Factor 3 reference key sheet
+        correctAnswerText: null,
+      },
+    ],
+  };
+
+  // Without preferResponseKey, matchedVersion ('A') wins so 'D' is wrong
+  const legacyItems = buildReviewItems(payload, ver, exam, false);
+  assert.equal(legacyItems[0].correctOption, 'A');
+  assert.equal(legacyItems[0].autoCorrect, false);
+
+  // With preferResponseKey = true, Factor 3 reference sheet ('D') wins so 'D' is right
+  const refItems = buildReviewItems(payload, ver, exam, true);
+  assert.equal(refItems[0].correctOption, 'D');
+  assert.equal(refItems[0].autoCorrect, true);
+  assert.equal(refItems[0].statementSummary, 'Pregunta con clave en hoja física');
+});
+

@@ -23,6 +23,9 @@ import {
   nextSlotLabel,
   removeLastNodeAtPath,
   removeNodeById,
+  renameSlotLabel,
+  replaceSlotWithNode,
+  updateIntegralNode,
   updateSlotConfig,
 } from '../lib/mathAst';
 import { MathView } from './MathView';
@@ -75,9 +78,67 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [paletteTab, setPaletteTab] = useState<PaletteTab>('basic');
   const [fixedNumInput, setFixedNumInput] = useState('');
+  const [slotModeTab, setSlotModeTab] = useState<'range' | 'list' | 'fixed'>('range');
+  const [replaceFixedInput, setReplaceFixedInput] = useState('');
+  const [replaceFixedError, setReplaceFixedError] = useState<string | null>(null);
+  const [listInput, setListInput] = useState('');
+  const [listWarning, setListWarning] = useState<string | null>(null);
 
   const allSlots = collectSlots(expression);
   const selectedSlot = allSlots.find((s) => s.id === selectedSlotId) ?? allSlots[0] ?? null;
+  const findEnclosingIntegral = (
+    nodes: MathNode[],
+    targetNodeId: string,
+    enclosing: Extract<MathNode, { type: 'integral' }> | null = null
+  ): Extract<MathNode, { type: 'integral' }> | null => {
+    for (const n of nodes) {
+      const nextEnc = n.type === 'integral' ? n : enclosing;
+      if (n.id === targetNodeId) return nextEnc;
+      const childrenLists: MathNode[][] = [];
+      if (n.type === 'fraction') childrenLists.push(n.num, n.den);
+      else if (n.type === 'power') childrenLists.push(n.base, n.exp);
+      else if (n.type === 'subscript') childrenLists.push(n.base, n.sub);
+      else if (n.type === 'sqrt') {
+        if (n.index) childrenLists.push(n.index);
+        childrenLists.push(n.radicand);
+      } else if (n.type === 'parens' || n.type === 'factorial') childrenLists.push(n.content);
+      else if (n.type === 'integral') childrenLists.push(n.lower, n.upper, n.integrand);
+      else if (n.type === 'derivative') childrenLists.push(n.expr);
+      else if (n.type === 'sum' || n.type === 'product') childrenLists.push(n.lower, n.upper, n.term);
+      else if (n.type === 'limit') childrenLists.push(n.approach, n.expr);
+      else if (n.type === 'log') {
+        if (n.base) childrenLists.push(n.base);
+        childrenLists.push(n.arg);
+      } else if (n.type === 'trig') childrenLists.push(n.arg);
+      else if (n.type === 'matrix2') childrenLists.push(n.a, n.b, n.c, n.d);
+      else if (n.type === 'system') {
+        childrenLists.push(n.eq1, n.eq2);
+        if (n.eq3) childrenLists.push(n.eq3);
+      }
+      for (const list of childrenLists) {
+        const found = findEnclosingIntegral(list, targetNodeId, nextEnc);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const activeIntegral = activePath ? findEnclosingIntegral(expression, activePath.nodeId) : null;
+
+  const selectSlot = (slotId: string) => {
+    setSelectedSlotId(slotId);
+    const slot = allSlots.find((s) => s.id === slotId);
+    if (slot) {
+      if (slot.config.allowedValues && slot.config.allowedValues.length > 0) {
+        setListInput(slot.config.allowedValues.join(', '));
+        setSlotModeTab('list');
+      } else {
+        setListInput('');
+        if (slotModeTab === 'list') setSlotModeTab('range');
+      }
+    }
+    setReplaceFixedError(null);
+    setListWarning(null);
+  };
 
   const insert = (nodes: MathNode[]) => {
     const next = insertNodesAtPath(expression, activePath, nodes);
@@ -138,6 +199,90 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
   const handleDeleteSlotNode = (slotId: string) => {
     onChange(removeNodeById(expression, slotId));
     if (selectedSlotId === slotId) setSelectedSlotId(null);
+  };
+
+  const handleApplyAllowedList = (slotId: string, raw: string) => {
+    const tokens = raw
+      .split(/[,;\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const parsed: number[] = [];
+    let skippedOne = false;
+    let hadInvalid = false;
+    for (const tok of tokens) {
+      if (!/^-?\d+(\.\d+)?$/.test(tok)) {
+        hadInvalid = true;
+        continue;
+      }
+      const num = Number(tok);
+      if (num === 1) {
+        skippedOne = true;
+        continue;
+      }
+      if (!parsed.includes(num)) parsed.push(num);
+    }
+    if (parsed.length === 0) {
+      setListWarning(
+        skippedOne
+          ? 'Los valores aleatorios nunca pueden ser 1. Usa la pestaña «Fijo» si necesitas exactamente 1.'
+          : 'Escribe al menos un número válido (ej. 2, 4, 6, 8).'
+      );
+      return;
+    }
+    setListWarning(
+      skippedOne
+        ? 'Se omitió el 1 (ningún valor aleatorio puede ser 1).'
+        : hadInvalid
+          ? 'Se ignoraron elementos no numéricos.'
+          : null
+    );
+    handleUpdateSlot(slotId, (prev) => ({
+      ...prev,
+      allowedValues: parsed,
+    }));
+  };
+
+  const handleReplaceSlotWithFixedNumber = (slotId: string) => {
+    const cleaned = replaceFixedInput.trim().replace(',', '.');
+    if (!cleaned || !/^-?\d+(\.\d+)?$/.test(cleaned)) {
+      setReplaceFixedError('Escribe un número válido (ej. 0, 1, -3 o 2.5).');
+      return;
+    }
+    const next = replaceSlotWithNode(expression, slotId, {
+      id: makeNodeId('num'),
+      type: 'number',
+      value: cleaned,
+    });
+    onChange(next);
+    setReplaceFixedInput('');
+    setReplaceFixedError(null);
+    setSlotModeTab('range');
+    setSelectedSlotId(null);
+  };
+
+  const handleReplaceSlotWithSymbol = (slotId: string, symbol: string) => {
+    const next = replaceSlotWithNode(expression, slotId, {
+      id: makeNodeId('var'),
+      type: 'var',
+      symbol,
+    });
+    onChange(next);
+    setReplaceFixedError(null);
+    setSlotModeTab('range');
+    setSelectedSlotId(null);
+  };
+
+  const handleApplyRangePreset = (
+    slotId: string,
+    preset: Partial<SlotConfig>
+  ) => {
+    handleUpdateSlot(slotId, (prev) => ({
+      ...prev,
+      allowedValues: undefined,
+      ...preset,
+    }));
+    setListInput('');
+    setListWarning(null);
   };
 
   const handleBackspace = () => {
@@ -225,10 +370,71 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
             activePath={activePath}
             selectedSlotId={selectedSlot?.id ?? null}
             onSelectPath={setActivePath}
-            onSelectSlot={setSelectedSlotId}
+            onSelectSlot={selectSlot}
             size="lg"
           />
         </div>
+
+        {activeIntegral && (
+          <div className="px-4 py-2 border-t border-[#F0F0F2] bg-[#FAFAFA] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-[#52525B] font-medium">Ajustes de la integral</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex items-center border border-[#D4D4D8] bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange(updateIntegralNode(expression, activeIntegral.id, { definite: false }));
+                    if (
+                      activePath?.nodeId === activeIntegral.id &&
+                      (activePath.containerKey === 'lower' || activePath.containerKey === 'upper')
+                    ) {
+                      setActivePath({ nodeId: activeIntegral.id, containerKey: 'integrand' });
+                    }
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    !activeIntegral.definite
+                      ? 'bg-[#1D3557] text-white'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Indefinida
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange(updateIntegralNode(expression, activeIntegral.id, { definite: true }))
+                  }
+                  className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    activeIntegral.definite
+                      ? 'bg-[#1D3557] text-white'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Definida
+                </button>
+              </div>
+              <div className="inline-flex items-center gap-1">
+                <span className="text-[11px] text-[#71717A]">Diferencial:</span>
+                {(['x', 'y', 't'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() =>
+                      onChange(updateIntegralNode(expression, activeIntegral.id, { variable: v }))
+                    }
+                    className={`w-8 h-6 border math-serif italic text-xs transition-colors ${
+                      activeIntegral.variable === v
+                        ? 'bg-[#1D3557] text-white border-[#1D3557]'
+                        : 'bg-white text-[#18181B] border-[#D4D4D8] hover:border-[#1D3557]'
+                    }`}
+                  >
+                    d{v}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Categorized palette */}
@@ -622,13 +828,13 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
       {/* Parametric variable rule inspector */}
       {allSlots.length > 0 && (
         <div className="border-t border-[#E4E4E7] pt-4">
-          <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="text-xs font-medium text-[#52525B]">Reglas de valores aleatorios:</span>
             {allSlots.map((slot) => (
               <button
                 key={slot.id}
                 type="button"
-                onClick={() => setSelectedSlotId(slot.id)}
+                onClick={() => selectSlot(slot.id)}
                 className={`px-2.5 py-1 text-xs font-mono border transition-colors ${
                   selectedSlot?.id === slot.id
                     ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
@@ -636,19 +842,37 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
                 }`}
               >
                 {slot.label}
+                {slot.config.allowedValues && slot.config.allowedValues.length > 0 && (
+                  <span className="ml-1 opacity-80">[{slot.config.allowedValues.length}]</span>
+                )}
               </button>
             ))}
           </div>
+          <p className="text-[11px] text-[#71717A] mb-3">
+            Haz clic en cualquier variable azul para cambiar su rango, usar otra lista aleatoria o reemplazarla por un valor fijo.
+          </p>
 
           {selectedSlot && (
             <div className="bg-white border border-[#E4E4E7] p-4 space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-sm font-medium text-[#18181B]">
-                  Variable <span className="font-mono text-[#1E40AF]">{selectedSlot.label}</span>
-                  <span className="ml-2 text-xs font-normal text-[#71717A]">
-                    Intervalo {selectedSlot.config.min} ~ {selectedSlot.config.max} (nunca incluye 1)
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="inline-flex items-center gap-1.5 text-sm font-medium text-[#18181B]">
+                    <span>Variable</span>
+                    <input
+                      type="text"
+                      value={selectedSlot.label}
+                      maxLength={6}
+                      onChange={(e) => onChange(renameSlotLabel(expression, selectedSlot.id, e.target.value))}
+                      aria-label="Etiqueta de la variable aleatoria"
+                      className="w-14 h-7 px-2 border border-[#93C5FD] bg-[#EFF6FF] font-mono text-xs font-semibold text-[#1E40AF] text-center"
+                    />
+                  </label>
+                  <span className="text-xs font-normal text-[#71717A]">
+                    {selectedSlot.config.allowedValues && selectedSlot.config.allowedValues.length > 0
+                      ? `Lista: {${selectedSlot.config.allowedValues.join(', ')}}`
+                      : `Intervalo ${selectedSlot.config.min} ~ ${selectedSlot.config.max} (nunca incluye 1)`}
                   </span>
-                </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => handleDeleteSlotNode(selectedSlot.id)}
@@ -659,81 +883,345 @@ export function MathComposer({ expression, onChange }: MathComposerProps) {
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[11px] text-[#71717A] mb-1">Mínimo</label>
-                  <input
-                    type="number"
-                    value={selectedSlot.config.min}
-                    onChange={(e) =>
+              {/* Mode switch: range / discrete list / replace with fixed */}
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7] w-fit">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlotModeTab('range');
+                    if (selectedSlot.config.allowedValues?.length) {
                       handleUpdateSlot(selectedSlot.id, (prev) => ({
                         ...prev,
-                        min: Number(e.target.value),
-                      }))
+                        allowedValues: undefined,
+                      }));
                     }
-                    className="w-full h-9 border border-[#D4D4D8] px-2.5 text-sm font-mono tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[#71717A] mb-1">Máximo</label>
-                  <input
-                    type="number"
-                    value={selectedSlot.config.max}
-                    onChange={(e) =>
-                      handleUpdateSlot(selectedSlot.id, (prev) => ({
-                        ...prev,
-                        max: Number(e.target.value),
-                      }))
+                  }}
+                  className={`px-3 py-1 text-xs font-medium transition-colors ${
+                    slotModeTab === 'range'
+                      ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Rango aleatorio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlotModeTab('list');
+                    if (!listInput && selectedSlot.config.allowedValues?.length) {
+                      setListInput(selectedSlot.config.allowedValues.join(', '));
                     }
-                    className="w-full h-9 border border-[#D4D4D8] px-2.5 text-sm font-mono tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[#71717A] mb-1">Paridad</label>
-                  <select
-                    value={selectedSlot.config.parity}
-                    onChange={(e) =>
-                      handleUpdateSlot(selectedSlot.id, (prev) => ({
-                        ...prev,
-                        parity: e.target.value as SlotConfig['parity'],
-                      }))
-                    }
-                    className="w-full h-9 border border-[#D4D4D8] px-2 text-xs bg-white"
-                  >
-                    <option value="any">Cualquiera</option>
-                    <option value="even">Solo pares</option>
-                    <option value="odd">Solo impares</option>
-                  </select>
-                </div>
-                <div className="flex flex-col justify-end gap-1.5 text-xs text-[#52525B] pb-0.5">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedSlot.config.allowNegative}
-                      onChange={(e) =>
-                        handleUpdateSlot(selectedSlot.id, (prev) => ({
-                          ...prev,
-                          allowNegative: e.target.checked,
-                        }))
-                      }
-                    />
-                    <span>Permitir negativos</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedSlot.config.allowZero}
-                      onChange={(e) =>
-                        handleUpdateSlot(selectedSlot.id, (prev) => ({
-                          ...prev,
-                          allowZero: e.target.checked,
-                        }))
-                      }
-                    />
-                    <span>Incluir 0</span>
-                  </label>
-                </div>
+                  }}
+                  className={`px-3 py-1 text-xs font-medium transition-colors ${
+                    slotModeTab === 'list'
+                      ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Lista aleatoria
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlotModeTab('fixed');
+                    setReplaceFixedError(null);
+                  }}
+                  className={`px-3 py-1 text-xs font-medium transition-colors ${
+                    slotModeTab === 'fixed'
+                      ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  Reemplazar por fijo
+                </button>
               </div>
+
+              {slotModeTab === 'range' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-[#71717A] mb-1">Mínimo</label>
+                      <input
+                        type="number"
+                        value={selectedSlot.config.min}
+                        onChange={(e) =>
+                          handleUpdateSlot(selectedSlot.id, (prev) => ({
+                            ...prev,
+                            allowedValues: undefined,
+                            min: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full h-9 border border-[#D4D4D8] px-2.5 text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#71717A] mb-1">Máximo</label>
+                      <input
+                        type="number"
+                        value={selectedSlot.config.max}
+                        onChange={(e) =>
+                          handleUpdateSlot(selectedSlot.id, (prev) => ({
+                            ...prev,
+                            allowedValues: undefined,
+                            max: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full h-9 border border-[#D4D4D8] px-2.5 text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#71717A] mb-1">Paridad</label>
+                      <select
+                        value={selectedSlot.config.parity}
+                        onChange={(e) =>
+                          handleUpdateSlot(selectedSlot.id, (prev) => ({
+                            ...prev,
+                            allowedValues: undefined,
+                            parity: e.target.value as SlotConfig['parity'],
+                          }))
+                        }
+                        className="w-full h-9 border border-[#D4D4D8] px-2 text-xs bg-white"
+                      >
+                        <option value="any">Cualquiera</option>
+                        <option value="even">Solo pares</option>
+                        <option value="odd">Solo impares</option>
+                      </select>
+                    </div>
+                    <div className="flex flex-col justify-end gap-1.5 text-xs text-[#52525B] pb-0.5">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedSlot.config.allowNegative}
+                          onChange={(e) =>
+                            handleUpdateSlot(selectedSlot.id, (prev) => ({
+                              ...prev,
+                              allowedValues: undefined,
+                              allowNegative: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>Permitir negativos</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedSlot.config.allowZero}
+                          onChange={(e) =>
+                            handleUpdateSlot(selectedSlot.id, (prev) => ({
+                              ...prev,
+                              allowedValues: undefined,
+                              allowZero: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>Incluir 0</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Quick presets to replace with another random range */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] text-[#71717A] mr-1">Cambiar por otro rango:</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleApplyRangePreset(selectedSlot.id, {
+                          min: 2,
+                          max: 9,
+                          allowNegative: false,
+                          allowZero: false,
+                          parity: 'any',
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#1D3557]"
+                    >
+                      2–9
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleApplyRangePreset(selectedSlot.id, {
+                          min: 10,
+                          max: 25,
+                          allowNegative: false,
+                          allowZero: false,
+                          parity: 'any',
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#1D3557]"
+                    >
+                      10–25
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleApplyRangePreset(selectedSlot.id, {
+                          min: -9,
+                          max: -2,
+                          allowNegative: true,
+                          allowZero: false,
+                          parity: 'any',
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#1D3557]"
+                    >
+                      −9 a −2
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleApplyRangePreset(selectedSlot.id, {
+                          min: 2,
+                          max: 16,
+                          allowNegative: false,
+                          allowZero: false,
+                          parity: 'even',
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#1D3557]"
+                    >
+                      Pares 2–16
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleApplyRangePreset(selectedSlot.id, {
+                          min: 3,
+                          max: 15,
+                          allowNegative: false,
+                          allowZero: false,
+                          parity: 'odd',
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#1D3557]"
+                    >
+                      Impares 3–15
+                    </button>
+                    {allSlots.length > 1 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const src = allSlots.find((s) => s.id === e.target.value);
+                          if (!src) return;
+                          handleUpdateSlot(selectedSlot.id, (prev) => ({
+                            ...prev,
+                            min: src.config.min,
+                            max: src.config.max,
+                            allowNegative: src.config.allowNegative,
+                            allowZero: src.config.allowZero,
+                            parity: src.config.parity,
+                            allowedValues: src.config.allowedValues
+                              ? [...src.config.allowedValues]
+                              : undefined,
+                          }));
+                        }}
+                        aria-label="Copiar configuración de otra variable"
+                        className="h-6 px-2 text-[11px] bg-white border border-[#D4D4D8] text-[#52525B] ml-1"
+                      >
+                        <option value="">Copiar de…</option>
+                        {allSlots
+                          .filter((s) => s.id !== selectedSlot.id)
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              Variable {s.label}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {slotModeTab === 'list' && (
+                <div className="space-y-2.5 bg-[#FAFAFA] border border-[#E4E4E7] p-3">
+                  <label className="block text-xs text-[#52525B]">
+                    Elige aleatoriamente solo entre estos números (separados por comas):
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={listInput}
+                      onChange={(e) => setListInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleApplyAllowedList(selectedSlot.id, listInput);
+                        }
+                      }}
+                      placeholder="Ej. 2, 4, 6, 8, 12"
+                      aria-label="Lista de valores aleatorios permitidos"
+                      className="flex-1 min-w-[180px] h-9 bg-white border border-[#D4D4D8] px-3 text-sm font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleApplyAllowedList(selectedSlot.id, listInput)}
+                      className="h-9 px-3 bg-[#1D3557] text-white text-xs font-medium hover:bg-[#142640] whitespace-nowrap"
+                    >
+                      Aplicar lista
+                    </button>
+                  </div>
+                  {listWarning && <p className="text-[11px] text-[#B45309]">{listWarning}</p>}
+                  <p className="text-[11px] text-[#71717A]">
+                    El número 1 se omite automáticamente en variables aleatorias. Para usar 1 fijo, cambia a la pestaña «Reemplazar por fijo».
+                  </p>
+                </div>
+              )}
+
+              {slotModeTab === 'fixed' && (
+                <div className="space-y-3 bg-[#FAFAFA] border border-[#E4E4E7] p-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs text-[#52525B]">
+                      Sustituir <span className="font-mono font-semibold text-[#1E40AF]">{selectedSlot.label}</span> por un número fijo en todas las versiones:
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={replaceFixedInput}
+                        onChange={(e) => {
+                          setReplaceFixedInput(e.target.value);
+                          setReplaceFixedError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleReplaceSlotWithFixedNumber(selectedSlot.id);
+                          }
+                        }}
+                        placeholder="Ej. 0, 1, -3 o 2.5"
+                        aria-label="Valor fijo de reemplazo"
+                        className="w-40 h-9 bg-white border border-[#D4D4D8] px-3 text-sm font-mono tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleReplaceSlotWithFixedNumber(selectedSlot.id)}
+                        className="h-9 px-3.5 bg-[#1D3557] text-white text-xs font-medium hover:bg-[#142640] whitespace-nowrap"
+                      >
+                        Reemplazar por fijo
+                      </button>
+                    </div>
+                    {replaceFixedError && (
+                      <p className="text-[11px] text-[#B91C1C]">{replaceFixedError}</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E4E4E7]">
+                    <span className="text-[11px] text-[#71717A] mr-1">O por símbolo fijo:</span>
+                    {['x', 'y', 'z', 'π', 'e', '∞'].map((sym) => (
+                      <button
+                        key={sym}
+                        type="button"
+                        onClick={() => handleReplaceSlotWithSymbol(selectedSlot.id, sym)}
+                        className="min-w-[32px] h-7 px-2 bg-white border border-[#D4D4D8] math-serif italic text-sm text-[#18181B] hover:border-[#1D3557]"
+                      >
+                        {sym}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-[#71717A]">
+                    Si otra variable dependía de {selectedSlot.label}, su regla se ajustará automáticamente al nuevo número fijo.
+                  </p>
+                </div>
+              )}
 
               <div className="pt-3 border-t border-[#F0F0F2] space-y-2">
                 <div className="flex items-center justify-between">

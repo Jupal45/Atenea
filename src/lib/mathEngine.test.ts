@@ -10,7 +10,10 @@ import {
   createSlotNode,
   createSumNode,
   createSystemNode,
+  renameSlotLabel,
+  replaceSlotWithNode,
   substituteSlots,
+  updateIntegralNode,
 } from './mathAst';
 import {
   buildCandidatePool,
@@ -23,6 +26,8 @@ import {
 } from './mathEngine';
 import { estimateQuestionHeightMm } from './pagination';
 import { createSeededRng } from './prng';
+import { jsPDF } from 'jspdf';
+import { measureMathList, drawMathList } from './pdfMath';
 import type { MathNode } from '../types/exam';
 
 test('proper fraction constraint A < B holds across 50 random draws', () => {
@@ -544,3 +549,123 @@ test('parametric 2x2 and 3x3 systems generate valid options, plain text, and pag
     assert.ok(estimateQuestionHeightMm(g3, true, 175) > estimateQuestionHeightMm(g2, true, 175));
   }
 });
+
+test('replaceSlotWithNode migrates dependent relations and supports replacing random slots with fixed values including 1', () => {
+  const intNode = createIntegralNode(true, []);
+  assert.equal(intNode.type, 'integral');
+  if (intNode.type !== 'integral') return;
+  const loSlot = intNode.lower[0];
+  const hiSlot = intNode.upper[0];
+  assert.equal(loSlot.type, 'slot');
+  assert.equal(hiSlot.type, 'slot');
+
+  // Replace lower random slot with fixed 0 -> upper slot's `> loSlot` becomes `> 0`
+  const withFixedZero = replaceSlotWithNode([intNode], loSlot.id, {
+    id: 'fixed_lo',
+    type: 'number',
+    value: '0',
+  });
+  const remainingSlots = collectSlots(withFixedZero);
+  assert.equal(remainingSlots.length, 1);
+  assert.equal(remainingSlots[0].id, hiSlot.id);
+  assert.equal(remainingSlots[0].config.relations[0].targetType, 'number');
+  assert.equal(remainingSlots[0].config.relations[0].targetValue, 0);
+
+  // Replace remaining slot with fixed 1 (allowed because it is a fixed constant, not random)
+  const withFixedOne = replaceSlotWithNode(withFixedZero, hiSlot.id, {
+    id: 'fixed_hi',
+    type: 'number',
+    value: '1',
+  });
+  assert.equal(collectSlots(withFixedOne).length, 0);
+  const replacedInt = withFixedOne[0];
+  assert.equal(replacedInt.type, 'integral');
+  if (replacedInt.type === 'integral') {
+    assert.deepEqual(replacedInt.upper[0], { id: 'fixed_hi', type: 'number', value: '1' });
+  }
+});
+
+test('allowedValues restricts random draws to custom list while still excluding 1', () => {
+  const slot = createSlotNode('K', { allowedValues: [1, 3, 5, 9] });
+  assert.equal(slot.type, 'slot');
+  if (slot.type !== 'slot') return;
+  const pool = buildCandidatePool(slot.config);
+  assert.deepEqual(pool, [3, 5, 9]);
+
+  const rng = createSeededRng('CUSTOM_LIST_TEST');
+  for (let i = 0; i < 40; i += 1) {
+    const { values } = solveSlots([slot], rng);
+    assert.ok([3, 5, 9].includes(values[slot.id]));
+    assert.notEqual(values[slot.id], 1);
+  }
+});
+
+test('updateIntegralNode and renameSlotLabel mutate AST immutably', () => {
+  const intNode = createIntegralNode(true, []);
+  const loSlot = collectSlots([intNode])[0];
+  const renamed = renameSlotLabel([intNode], loSlot.id, 'M');
+  assert.equal(collectSlots(renamed)[0].label, 'M');
+  assert.equal(collectSlots([intNode])[0].label, 'A');
+
+  const updated = updateIntegralNode(renamed, intNode.id, { definite: false, variable: 't' });
+  assert.equal(updated[0].type, 'integral');
+  if (updated[0].type === 'integral') {
+    assert.equal(updated[0].definite, false);
+    assert.equal(updated[0].variable, 't');
+  }
+});
+
+test('pdfMath integral layout scales height for tall integrands and renders without NaN', () => {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const simpleInt: MathNode = {
+    id: 'si',
+    type: 'integral',
+    definite: true,
+    lower: [{ id: 'sl', type: 'number', value: '0' }],
+    upper: [{ id: 'su', type: 'number', value: '5' }],
+    integrand: [{ id: 'sx', type: 'var', symbol: 'x' }],
+    variable: 'x',
+  };
+  const tallInt: MathNode = {
+    id: 'ti',
+    type: 'integral',
+    definite: true,
+    lower: [
+      {
+        id: 'tl',
+        type: 'fraction',
+        num: [{ id: 'tln', type: 'number', value: '1' }],
+        den: [{ id: 'tld', type: 'number', value: '2' }],
+      },
+    ],
+    upper: [{ id: 'tu', type: 'var', symbol: 'π' }],
+    integrand: [
+      {
+        id: 'tf',
+        type: 'fraction',
+        num: [
+          {
+            id: 'tfp',
+            type: 'power',
+            base: [{ id: 'tfx', type: 'var', symbol: 'x' }],
+            exp: [{ id: 'tfe', type: 'number', value: '3' }],
+          },
+        ],
+        den: [{ id: 'tfd', type: 'number', value: '4' }],
+      },
+    ],
+    variable: 'x',
+  };
+
+  const bSimple = measureMathList(doc, [simpleInt], 12);
+  const bTall = measureMathList(doc, [tallInt], 12);
+
+  assert.ok(Number.isFinite(bSimple.width) && bSimple.width > 0);
+  assert.ok(Number.isFinite(bTall.width) && bTall.width > bSimple.width);
+  assert.ok(bTall.ascent > bSimple.ascent);
+  assert.ok(bTall.descent > bSimple.descent);
+
+  const wDrawn = drawMathList(doc, [tallInt], 20, 40, 12);
+  assert.ok(Math.abs(wDrawn - bTall.width) < 0.01);
+});
+

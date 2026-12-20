@@ -2,21 +2,28 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
   FileImage,
   FileText,
   Loader2,
   RotateCcw,
   Upload,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type {
+  DetectedBubbleMark,
   Exam,
   ManualReviewDecision,
   ReviewItem,
-  ServerReviewResponse,
 } from '../types/exam';
+import { OPTION_LETTERS } from '../types/exam';
 import { generateExamVersions } from '../lib/mathEngine';
+import { runOfflineReview } from '../lib/offlineReview';
 import {
+  applyDetectedMarkOverride,
   applyManualDecision,
   buildReviewItems,
   computeReviewSummary,
@@ -63,47 +70,55 @@ function markLabel(mark: ReviewItem['detectedMark']): string {
 export function ReviewPanel({ exam }: ReviewPanelProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+  const keySheetInputRef = useRef<HTMLInputElement>(null);
 
   const [sheetFile, setSheetFile] = useState<UploadedFile | null>(null);
   const [pdfFile, setPdfFile] = useState<UploadedFile | null>(null);
+  const [keySheetFile, setKeySheetFile] = useState<UploadedFile | null>(null);
   const [busy, setBusy] = useState(false);
-  const [analysisStep, setAnalysisStep] = useState(0);
+  const [stageLabel, setStageLabel] = useState('');
+  const [stagePct, setStagePct] = useState(0);
   const [error, setError] = useState('');
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
-  const [studentName, setStudentName] = useState<string | null>(null);
-  const [serverNotes, setServerNotes] = useState<string | null>(null);
+  const [reviewNotes, setReviewNotes] = useState<string | null>(null);
   const [codeStatus, setCodeStatus] = useState<ReviewCodeStatus | null>(null);
+  const [detectedKeyCode, setDetectedKeyCode] = useState<string | null>(null);
+  const [keyCodesMismatch, setKeyCodesMismatch] = useState(false);
   const [items, setItems] = useState<ReviewItem[] | null>(null);
+  const [annotatedImageUrl, setAnnotatedImageUrl] = useState<string | null>(null);
+  const [keyAnnotatedImageUrl, setKeyAnnotatedImageUrl] = useState<string | null>(null);
+  const [showStudentOverlay, setShowStudentOverlay] = useState(false);
+  const [showKeyOverlay, setShowKeyOverlay] = useState(false);
+  const [alignmentMode, setAlignmentMode] = useState<'fiducials' | 'approximate' | null>(null);
 
-  const versions = useMemo(() => generateExamVersions(exam), [exam]);
+  const versionPoolCount = Math.max(50, exam.exportSettings.versionCount);
+  const versions = useMemo(
+    () => generateExamVersions(exam, versionPoolCount),
+    [exam, versionPoolCount]
+  );
   const summary = useMemo(() => (items ? computeReviewSummary(items) : null), [items]);
-
-  const ANALYSIS_STAGES = [
-    { label: 'Leyendo fotografía de alveolos y código ID…', pct: 22 },
-    { label: 'Extrayendo reactivos y clave del PDF…', pct: 52 },
-    { label: 'Comparando respuestas de opción múltiple…', pct: 78 },
-    { label: 'Preparando preguntas abiertas para revisión…', pct: 92 },
-  ];
+  const letters = OPTION_LETTERS.slice(0, exam.exportSettings.optionCount);
 
   useEffect(() => {
-    if (!busy) {
-      setAnalysisStep(0);
-      return;
-    }
-    const timers = [
-      window.setTimeout(() => setAnalysisStep(1), 900),
-      window.setTimeout(() => setAnalysisStep(2), 2400),
-      window.setTimeout(() => setAnalysisStep(3), 4200),
-    ];
-    return () => timers.forEach((id) => window.clearTimeout(id));
-  }, [busy]);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
-  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleStudentImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setError('');
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setError('La foto de la hoja de alveolos debe estar en formato PNG, JPG o WEBP.');
+      setError('La hoja de alveolos del estudiante debe estar en formato PNG, JPG o WEBP.');
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
@@ -142,44 +157,92 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
     }
   };
 
+  const handleKeySheetPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isImg = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
+    if (!isPdf && !isImg) {
+      setError('La hoja de respuestas correcta debe ser un PDF o imagen (PNG, JPG o WEBP).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('El archivo de hoja clave supera el límite de 10 MB.');
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setKeySheetFile({
+        name: file.name,
+        size: file.size,
+        mime: isPdf ? 'application/pdf' : file.type,
+        dataUrl,
+      });
+    } catch {
+      setError('No se pudo cargar la hoja de respuestas correcta.');
+    } finally {
+      if (keySheetInputRef.current) keySheetInputRef.current.value = '';
+    }
+  };
+
+  const canRunReview = Boolean(sheetFile && pdfFile && keySheetFile);
+
   const handleRunReview = async () => {
-    if (!sheetFile || !pdfFile) return;
+    if (!sheetFile || !pdfFile || !keySheetFile) {
+      setError(
+        'Sube los 3 archivos: hoja del estudiante, PDF del examen aplicado y hoja de respuestas correcta.'
+      );
+      return;
+    }
     setError('');
     setBusy(true);
+    setStageLabel('Iniciando revisión sin conexión…');
+    setStagePct(10);
+
     try {
-      const res = await fetch('/api/review/grade', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sheetImageBase64: sheetFile.dataUrl,
-          sheetImageMime: sheetFile.mime,
-          examPdfBase64: pdfFile.dataUrl,
-          examTitle: exam.cover.title,
-          questionCount: exam.questions.length || undefined,
-        }),
+      const result = await runOfflineReview({
+        exam,
+        sheetDataUrl: sheetFile.dataUrl,
+        pdfDataUrl: pdfFile.dataUrl,
+        keySheetDataUrl: keySheetFile.dataUrl,
+        keySheetIsPdf: keySheetFile.mime === 'application/pdf',
+        onStage: (_idx, label, pct) => {
+          setStageLabel(label);
+          setStagePct(pct);
+        },
       });
 
-      const payload = (await res.json().catch(() => null)) as
-        | (ServerReviewResponse & { error?: string })
-        | null;
-
-      if (!res.ok || !payload || !Array.isArray(payload.questions)) {
-        setError(payload?.error || 'No se pudo completar la revisión. Inténtalo de nuevo.');
-        return;
-      }
-
       const status = resolveReviewCodeStatus(
-        payload.sheetExamCode,
-        payload.pdfExamCode,
-        versions
+        result.detectedKeyCode ?? result.response.sheetExamCode,
+        result.detectedPdfCode,
+        result.availableVersions.length > 0 ? result.availableVersions : versions
       );
-      const graded = buildReviewItems(payload, status.matchedVersion, exam);
-      setCodeStatus(status);
-      setStudentName(payload.studentName ?? null);
-      setServerNotes(payload.notes ?? null);
+      const effectiveMatched = result.matchedVersion ?? status.matchedVersion;
+      const graded = buildReviewItems(
+        result.response,
+        effectiveMatched,
+        exam,
+        result.usedReferenceKeySheet
+      );
+
+      setCodeStatus({ ...status, matchedVersion: effectiveMatched });
+      setDetectedKeyCode(result.detectedKeyCode);
+      setKeyCodesMismatch(result.keyCodesMismatch);
+      setReviewNotes(result.response.notes ?? null);
+      setAnnotatedImageUrl(result.annotatedImageUrl);
+      setKeyAnnotatedImageUrl(result.keyAnnotatedImageUrl);
+      setAlignmentMode(result.alignmentMode);
+      setShowStudentOverlay(result.alignmentMode === 'approximate');
+      setShowKeyOverlay(false);
       setItems(graded);
-    } catch {
-      setError('Error de conexión con el servidor al revisar los archivos.');
+      setStagePct(100);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo completar la revisión local de los archivos.'
+      );
     } finally {
       setBusy(false);
     }
@@ -189,13 +252,26 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
     setItems((prev) => (prev ? applyManualDecision(prev, questionNumber, decision) : prev));
   };
 
+  const handleMarkOverride = (questionNumber: number, raw: string) => {
+    const nextMark: DetectedBubbleMark =
+      raw === '' ? 'blank' : (raw as DetectedBubbleMark);
+    setItems((prev) => (prev ? applyDetectedMarkOverride(prev, questionNumber, nextMark) : prev));
+  };
+
   const handleReset = () => {
     setItems(null);
     setCodeStatus(null);
-    setStudentName(null);
-    setServerNotes(null);
+    setDetectedKeyCode(null);
+    setKeyCodesMismatch(false);
+    setReviewNotes(null);
+    setAnnotatedImageUrl(null);
+    setKeyAnnotatedImageUrl(null);
+    setAlignmentMode(null);
+    setShowStudentOverlay(false);
+    setShowKeyOverlay(false);
     setSheetFile(null);
     setPdfFile(null);
+    setKeySheetFile(null);
     setError('');
   };
 
@@ -203,16 +279,24 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
   const objectiveItems = items?.filter((i) => !i.isOpenEnded) ?? [];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
+    <div className="max-w-5xl mx-auto space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E4E4E7] pb-5">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-[#18181B]">
-            Revisión de exámenes
-          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl font-semibold tracking-tight text-[#18181B]">
+              Revisión de exámenes
+            </h2>
+            {!isOnline && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#52525B] bg-[#F4F4F5] px-2 py-0.5 border border-[#E4E4E7]">
+                <WifiOff className="w-3 h-3" />
+                <span>Sin conexión (modo local activo)</span>
+              </span>
+            )}
+          </div>
           <p className="mt-1.5 text-sm text-[#52525B] max-w-2xl leading-relaxed">
-            Sube la foto de la hoja de alveolos del estudiante junto con el PDF del examen que se
-            aplicó. Las preguntas de opción múltiple se revisan automáticamente y las abiertas
-            quedan listas para tu decisión manual.
+            Funciona 100% en tu dispositivo, incluso sin internet. Sube los 3 archivos de la versión
+            aplicada: la hoja del estudiante, el PDF del examen y la hoja de respuestas correcta
+            como referencia.
           </p>
         </div>
 
@@ -228,20 +312,19 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
         )}
       </div>
 
-      {/* Upload inputs */}
+      {/* 3-factor upload inputs */}
       {!items && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Bubble sheet photo */}
-            <div className="bg-white border border-[#E4E4E7] p-6 flex flex-col justify-between gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {/* Factor 1: Student bubble sheet */}
+            <div className="bg-white border border-[#E4E4E7] p-5 flex flex-col justify-between gap-5">
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B]">
-                  <FileImage className="w-4 h-4 text-[#1D3557]" />
-                  <span>1. Foto de la hoja de alveolos</span>
+                  <FileImage className="w-4 h-4 text-[#1D3557] shrink-0" />
+                  <span>1. Hoja del estudiante</span>
                 </div>
                 <p className="text-xs text-[#71717A] leading-relaxed">
-                  Asegúrate de que los alveolos y el código ID de 5 caracteres se vean nítidos y
-                  sin sombras.
+                  Foto de la hoja de alveolos respondida. Encuadra las 4 marcas negras de esquina.
                 </p>
               </div>
 
@@ -249,17 +332,17 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                 ref={imageInputRef}
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
-                onChange={handleImagePick}
+                onChange={handleStudentImagePick}
                 className="hidden"
               />
 
               {sheetFile ? (
-                <div className="border border-[#E4E4E7] bg-[#FAFAFA] p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="border border-[#E4E4E7] bg-[#FAFAFA] p-2.5 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <img
                       src={sheetFile.dataUrl}
-                      alt="Vista previa de hoja de alveolos"
-                      className="w-12 h-12 object-cover border border-[#D4D4D8] shrink-0 bg-white"
+                      alt="Vista previa de hoja del estudiante"
+                      className="w-10 h-10 object-cover border border-[#D4D4D8] shrink-0 bg-white"
                     />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#18181B] truncate">
@@ -273,8 +356,8 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                   <button
                     type="button"
                     onClick={() => setSheetFile(null)}
-                    aria-label="Quitar foto de alveolos"
-                    className="p-1.5 text-[#71717A] hover:text-[#B91C1C] shrink-0"
+                    aria-label="Quitar hoja del estudiante"
+                    className="p-1 text-[#71717A] hover:text-[#B91C1C] shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -283,23 +366,23 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                 <button
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
-                  className="h-28 border border-dashed border-[#D4D4D8] bg-[#FAFAFA] hover:border-[#1D3557] flex flex-col items-center justify-center gap-2 text-xs text-[#52525B] hover:text-[#18181B] transition-colors"
+                  className="h-28 border border-dashed border-[#D4D4D8] bg-[#FAFAFA] hover:border-[#1D3557] flex flex-col items-center justify-center gap-2 px-3 text-center text-xs text-[#52525B] hover:text-[#18181B] transition-colors"
                 >
                   <Upload className="w-4 h-4" />
-                  <span>Seleccionar fotografía (PNG, JPG o WEBP)</span>
+                  <span>Seleccionar foto (PNG, JPG o WEBP)</span>
                 </button>
               )}
             </div>
 
-            {/* Applied exam PDF */}
-            <div className="bg-white border border-[#E4E4E7] p-6 flex flex-col justify-between gap-5">
+            {/* Factor 2: Applied exam PDF */}
+            <div className="bg-white border border-[#E4E4E7] p-5 flex flex-col justify-between gap-5">
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B]">
-                  <FileText className="w-4 h-4 text-[#1D3557]" />
+                  <FileText className="w-4 h-4 text-[#1D3557] shrink-0" />
                   <span>2. PDF del examen aplicado</span>
                 </div>
                 <p className="text-xs text-[#71717A] leading-relaxed">
-                  Importa exactamente el archivo PDF de la versión que se entregó al estudiante.
+                  Verifica el código ID de la versión aplicada y aporta los enunciados y puntajes.
                 </p>
               </div>
 
@@ -312,10 +395,10 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
               />
 
               {pdfFile ? (
-                <div className="border border-[#E4E4E7] bg-[#FAFAFA] p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 border border-[#D4D4D8] bg-white flex items-center justify-center shrink-0">
-                      <FileText className="w-5 h-5 text-[#1D3557]" />
+                <div className="border border-[#E4E4E7] bg-[#FAFAFA] p-2.5 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 border border-[#D4D4D8] bg-white flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4 text-[#1D3557]" />
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#18181B] truncate">{pdfFile.name}</p>
@@ -328,7 +411,7 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                     type="button"
                     onClick={() => setPdfFile(null)}
                     aria-label="Quitar PDF del examen"
-                    className="p-1.5 text-[#71717A] hover:text-[#B91C1C] shrink-0"
+                    className="p-1 text-[#71717A] hover:text-[#B91C1C] shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -337,10 +420,67 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                 <button
                   type="button"
                   onClick={() => pdfInputRef.current?.click()}
-                  className="h-28 border border-dashed border-[#D4D4D8] bg-[#FAFAFA] hover:border-[#1D3557] flex flex-col items-center justify-center gap-2 text-xs text-[#52525B] hover:text-[#18181B] transition-colors"
+                  className="h-28 border border-dashed border-[#D4D4D8] bg-[#FAFAFA] hover:border-[#1D3557] flex flex-col items-center justify-center gap-2 px-3 text-center text-xs text-[#52525B] hover:text-[#18181B] transition-colors"
                 >
                   <Upload className="w-4 h-4" />
                   <span>Seleccionar PDF del examen</span>
+                </button>
+              )}
+            </div>
+
+            {/* Factor 3: Filled reference answer key sheet */}
+            <div className="bg-white border border-[#E4E4E7] p-5 flex flex-col justify-between gap-5">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B]">
+                  <CheckCircle2 className="w-4 h-4 text-[#1D3557] shrink-0" />
+                  <span>3. Hoja clave (referencia)</span>
+                </div>
+                <p className="text-xs text-[#71717A] leading-relaxed">
+                  Hoja de alveolos con las respuestas correctas marcadas descargada en{' '}
+                  <strong className="font-medium text-[#52525B]">Exportar</strong>.
+                </p>
+              </div>
+
+              <input
+                ref={keySheetInputRef}
+                type="file"
+                accept="application/pdf,.pdf,image/png,image/jpeg,image/webp"
+                onChange={handleKeySheetPick}
+                className="hidden"
+              />
+
+              {keySheetFile ? (
+                <div className="border border-[#E4E4E7] bg-[#FAFAFA] p-2.5 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 border border-[#D4D4D8] bg-white flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-4 h-4 text-[#1D3557]" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#18181B] truncate">
+                        {keySheetFile.name}
+                      </p>
+                      <p className="text-[11px] font-mono text-[#71717A] tabular-nums">
+                        {formatFileSize(keySheetFile.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setKeySheetFile(null)}
+                    aria-label="Quitar hoja de respuestas correcta"
+                    className="p-1 text-[#71717A] hover:text-[#B91C1C] shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => keySheetInputRef.current?.click()}
+                  className="h-28 border border-dashed border-[#D4D4D8] bg-[#FAFAFA] hover:border-[#1D3557] flex flex-col items-center justify-center gap-2 px-3 text-center text-xs text-[#52525B] hover:text-[#18181B] transition-colors"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Seleccionar PDF o imagen clave</span>
                 </button>
               )}
             </div>
@@ -358,41 +498,37 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
           {busy && (
             <div className="bg-white border border-[#E4E4E7] p-5 space-y-2.5" aria-live="polite">
               <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="font-medium text-[#18181B]">
-                  {ANALYSIS_STAGES[analysisStep]?.label ?? 'Analizando archivos…'}
-                </span>
-                <span className="font-mono text-[#52525B] tabular-nums">
-                  {ANALYSIS_STAGES[analysisStep]?.pct ?? 20}%
-                </span>
+                <span className="font-medium text-[#18181B]">{stageLabel || 'Analizando…'}</span>
+                <span className="font-mono text-[#52525B] tabular-nums">{stagePct}%</span>
               </div>
               <div
                 role="progressbar"
                 aria-label="Progreso del análisis del examen"
-                aria-valuenow={ANALYSIS_STAGES[analysisStep]?.pct ?? 20}
+                aria-valuenow={stagePct}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 className="w-full h-2 bg-[#F4F4F5] overflow-hidden"
               >
                 <div
-                  className="h-full bg-[#1D3557] transition-all duration-700 ease-out"
-                  style={{ width: `${ANALYSIS_STAGES[analysisStep]?.pct ?? 20}%` }}
+                  className="h-full bg-[#1D3557] transition-all duration-300 ease-out"
+                  style={{ width: `${stagePct}%` }}
                 />
               </div>
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <span className="text-xs text-[#71717A]">
               Las preguntas abiertas nunca se califican solas: siempre se dejan para tu revisión.
             </span>
             <button
               type="button"
-              disabled={!sheetFile || !pdfFile || busy}
+              disabled={!canRunReview || busy}
               onClick={handleRunReview}
               className="inline-flex items-center gap-2 h-11 px-6 bg-[#1D3557] text-white text-sm font-medium hover:bg-[#142640] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
             >
               {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{busy ? 'Analizando hoja y examen…' : 'Revisar examen'}</span>
+              <span>{busy ? 'Revisando localmente…' : 'Revisar examen'}</span>
             </button>
           </div>
         </div>
@@ -404,63 +540,145 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
           {/* Code verification banner */}
           <div
             className={`border px-5 py-4 flex flex-wrap items-center justify-between gap-4 ${
-              codeStatus.codesMismatch
+              keyCodesMismatch || codeStatus.codesMismatch || alignmentMode === 'approximate'
                 ? 'border-[#B91C1C]/40 bg-[#FEF2F2]'
                 : 'border-[#E4E4E7] bg-white'
             }`}
           >
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B]">
-                {codeStatus.codesMismatch ? (
+                {keyCodesMismatch || codeStatus.codesMismatch ? (
                   <>
                     <AlertTriangle className="w-4 h-4 text-[#B91C1C]" />
                     <span className="text-[#991B1B]">
-                      Los códigos ID no coinciden entre la hoja y el PDF
+                      Los códigos ID no coinciden entre el examen y la hoja clave
                     </span>
                   </>
-                ) : codeStatus.codesMatch ? (
+                ) : alignmentMode === 'approximate' ? (
                   <>
-                    <Check className="w-4 h-4 text-[#1D3557]" />
-                    <span>Código de examen verificado</span>
+                    <AlertTriangle className="w-4 h-4 text-[#B91C1C]" />
+                    <span className="text-[#991B1B]">
+                      Alineación aproximada — verifica las marcas detectadas
+                    </span>
                   </>
                 ) : (
-                  <span>Verificación de código</span>
+                  <>
+                    <Check className="w-4 h-4 text-[#1D3557]" />
+                    <span>Código de examen y hoja clave verificados</span>
+                  </>
                 )}
               </div>
               <p className="text-xs text-[#52525B] flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>
-                  Hoja:{' '}
-                  <strong className="font-mono text-[#18181B]">
-                    {codeStatus.sheetCode ?? 'No detectado'}
-                  </strong>
-                </span>
-                <span aria-hidden="true">·</span>
                 <span>
                   PDF:{' '}
                   <strong className="font-mono text-[#18181B]">
                     {codeStatus.pdfCode ?? 'No detectado'}
                   </strong>
                 </span>
-                {studentName && (
+                <span aria-hidden="true">·</span>
+                <span>
+                  Hoja clave:{' '}
+                  <strong className="font-mono text-[#18181B]">
+                    {detectedKeyCode ?? 'Imagen sin texto'}
+                  </strong>
+                </span>
+                {codeStatus.matchedVersion && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>Estudiante: {studentName}</span>
+                    <span>
+                      Versión:{' '}
+                      <strong className="font-mono text-[#18181B]">
+                        {codeStatus.matchedVersion.versionCode}
+                      </strong>
+                    </span>
                   </>
                 )}
               </p>
             </div>
 
-            <span className="text-[11px] font-mono text-[#71717A] whitespace-nowrap">
-              {codeStatus.matchedVersion
-                ? `Clave exacta · ${codeStatus.matchedVersion.versionCode}`
-                : 'Clave extraída del PDF'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {annotatedImageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowStudentOverlay((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 bg-white border border-[#D4D4D8] text-[11px] font-medium text-[#18181B] hover:border-[#1D3557] whitespace-nowrap"
+                >
+                  {showStudentOverlay ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>Ocultar estudiante</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Ver lectura (estudiante)</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {keyAnnotatedImageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowKeyOverlay((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 bg-white border border-[#D4D4D8] text-[11px] font-medium text-[#18181B] hover:border-[#1D3557] whitespace-nowrap"
+                >
+                  {showKeyOverlay ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>Ocultar clave</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Ver lectura (clave)</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
-          {serverNotes && (
+          {reviewNotes && (
             <p className="text-xs text-[#52525B] border-l-2 border-[#D4D4D8] pl-3">
-              {serverNotes}
+              {reviewNotes}
             </p>
+          )}
+
+          {(showStudentOverlay || showKeyOverlay) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {showStudentOverlay && annotatedImageUrl && (
+                <div className="bg-white border border-[#E4E4E7] p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#52525B]">
+                    <span className="font-medium text-[#18181B]">Hoja del estudiante</span>
+                    <span>Azul: detectada · Rojo: blanco / doble</span>
+                  </div>
+                  <div className="border border-[#E4E4E7] overflow-hidden bg-white">
+                    <img
+                      src={annotatedImageUrl}
+                      alt="Hoja de alveolos del estudiante con marcas detectadas"
+                      className="block w-full h-auto"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {showKeyOverlay && keyAnnotatedImageUrl && (
+                <div className="bg-white border border-[#E4E4E7] p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#52525B]">
+                    <span className="font-medium text-[#18181B]">Hoja clave (referencia)</span>
+                    <span>Azul: respuesta correcta leída</span>
+                  </div>
+                  <div className="border border-[#E4E4E7] overflow-hidden bg-white">
+                    <img
+                      src={keyAnnotatedImageUrl}
+                      alt="Hoja de respuestas clave con respuestas detectadas"
+                      className="block w-full h-auto"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           {/* Review progress bar */}
@@ -508,12 +726,19 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                     ·
                   </span>
                   <span>
-                    Abiertas revisadas: {summary.openCorrect + summary.openIncorrect}/{summary.openTotal}
+                    Abiertas revisadas: {summary.openCorrect + summary.openIncorrect}/
+                    {summary.openTotal}
                   </span>
                   <span aria-hidden="true" className="text-[#D4D4D8]">
                     ·
                   </span>
-                  <span className={summary.openPending > 0 ? 'font-medium text-[#B91C1C]' : 'text-[#1D3557] font-medium'}>
+                  <span
+                    className={
+                      summary.openPending > 0
+                        ? 'font-medium text-[#B91C1C]'
+                        : 'text-[#1D3557] font-medium'
+                    }
+                  >
                     {summary.openPending > 0
                       ? `${summary.openPending} ${summary.openPending === 1 ? 'pendiente' : 'pendientes'}`
                       : 'Revisión completa'}
@@ -652,7 +877,7 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                   Reactivos revisados automáticamente
                 </h3>
                 <span className="text-xs text-[#71717A] tabular-nums">
-                  {objectiveItems.length} de opción múltiple
+                  {objectiveItems.length} de opción múltiple (editable si hubo reflejos)
                 </span>
               </div>
 
@@ -682,8 +907,21 @@ export function ReviewPanel({ exam }: ReviewPanelProps) {
                             </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 font-mono text-xs text-[#18181B] whitespace-nowrap">
-                          {markLabel(item.detectedMark)}
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <select
+                            aria-label={`Marca detectada reactivo ${item.number}`}
+                            value={item.detectedMark ?? 'blank'}
+                            onChange={(e) => handleMarkOverride(item.number, e.target.value)}
+                            className="h-8 bg-white border border-[#D4D4D8] px-2 font-mono text-xs text-[#18181B]"
+                          >
+                            {letters.map((l) => (
+                              <option key={l} value={l}>
+                                {l}
+                              </option>
+                            ))}
+                            <option value="blank">{markLabel('blank')}</option>
+                            <option value="multiple">{markLabel('multiple')}</option>
+                          </select>
                         </td>
                         <td className="py-3 px-4 font-mono text-xs font-semibold text-[#1D3557] whitespace-nowrap">
                           {item.correctOption ?? '—'}

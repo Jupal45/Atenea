@@ -131,6 +131,16 @@ function compareRel(a: number, op: RelationOp, b: number): boolean {
 }
 
 export function buildCandidatePool(config: SlotConfig): number[] {
+  if (config.allowedValues && config.allowedValues.length > 0) {
+    const unique = new Set<number>();
+    for (const raw of config.allowedValues) {
+      if (!Number.isFinite(raw)) continue;
+      // Regla global de Atenea: ningún valor aleatorio puede ser 1
+      if (raw === 1) continue;
+      unique.add(raw);
+    }
+    return Array.from(unique);
+  }
   const lo = Math.min(config.min, config.max);
   const hi = Math.max(config.min, config.max);
   const pool: number[] = [];

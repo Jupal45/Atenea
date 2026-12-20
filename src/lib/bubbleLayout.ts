@@ -88,3 +88,65 @@ export function computeBubbleSheetLayout(
     letterFontPt,
   };
 }
+
+export const BUBBLE_SHEET_FIDUCIAL_MARGIN_MM = 10;
+export const BUBBLE_SHEET_FIDUCIAL_SIZE_MM = 4.5;
+export const BUBBLE_SHEET_CONTENT_MARGIN_MM = 18;
+export const BUBBLE_SHEET_HEADER_H_MM = 6.5;
+
+/**
+ * Returns the exact baseline Y (in mm from top of page) of the horizontal rule
+ * right above the bubble grid, given the number of wrapped instruction lines.
+ */
+export function computeBubbleSheetGridHeaderYMm(instructionLineCount: number): number {
+  let y = 42 + 28 + 7; // name box + example row + gap before instructions
+  if (instructionLineCount > 0) {
+    y += instructionLineCount * 4.5 + 5;
+  }
+  return y + 9; // divider line + top margin before header strip
+}
+
+export interface BubbleCenterMm {
+  questionNumber: number; // 1-based
+  optionIndex: number; // 0-based (0=A..4=E)
+  xMm: number;
+  yMm: number;
+  radiusMm: number;
+}
+
+/**
+ * Computes the exact physical center (xMm, yMm) and radius of every bubble circle
+ * on Page 2, matching `drawBubbleSheetPage` in `pdfExport.ts` millimeter-for-millimeter.
+ */
+export function computeBubbleCentersMm(
+  pageW: number,
+  pageH: number,
+  totalQuestions: number,
+  optionCount: 4 | 5,
+  headerTopY: number
+): { layout: BubbleSheetLayout; centers: BubbleCenterMm[] } {
+  const margin = BUBBLE_SHEET_CONTENT_MARGIN_MM;
+  const innerW = pageW - margin * 2;
+  const availH = Math.max(40, pageH - headerTopY - 24 - BUBBLE_SHEET_HEADER_H_MM);
+  const layout = computeBubbleSheetLayout(totalQuestions, optionCount, innerW, availH);
+  const firstRowY = headerTopY + BUBBLE_SHEET_HEADER_H_MM + layout.rowH * 0.52 - 3.2;
+
+  const centers: BubbleCenterMm[] = [];
+  for (let i = 0; i < totalQuestions; i += 1) {
+    const c = Math.floor(i / layout.rowsPerCol);
+    const r = i % layout.rowsPerCol;
+    const cx = margin + c * (layout.colW + layout.colGapMm);
+    const ry = firstRowY + r * layout.rowH;
+    for (let li = 0; li < optionCount; li += 1) {
+      centers.push({
+        questionNumber: i + 1,
+        optionIndex: li,
+        xMm: cx + layout.numOffset + li * layout.spacing,
+        yMm: ry,
+        radiusMm: layout.bubbleR,
+      });
+    }
+  }
+  return { layout, centers };
+}
+

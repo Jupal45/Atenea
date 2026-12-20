@@ -335,25 +335,165 @@ function drawVectorSymbol(
   }
 }
 
-function drawIntegralSign(doc: jsPDF, x: number, topY: number, bottomY: number, width: number) {
-  const h = bottomY - topY;
-  const cx = x + width * 0.5;
-  doc.setLineWidth(Math.max(0.24, width * 0.095));
-  doc.setDrawColor(24, 24, 27);
-  doc.setLineCap('round');
-  // Smooth multi-segment S-curve for crisp vector integral
-  const pts: Array<[number, number]> = [
-    [cx + width * 0.36, topY + h * 0.06],
-    [cx + width * 0.16, topY + h * 0.02],
-    [cx + width * 0.04, topY + h * 0.14],
-    [cx, topY + h * 0.5],
-    [cx - width * 0.04, bottomY - h * 0.14],
-    [cx - width * 0.16, bottomY - h * 0.02],
-    [cx - width * 0.36, bottomY - h * 0.06],
+function evalCubicBezier(
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number],
+  t: number
+): [number, number] {
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const t2 = t * t;
+  return [
+    mt2 * mt * p0[0] + 3 * mt2 * t * p1[0] + 3 * mt * t2 * p2[0] + t2 * t * p3[0],
+    mt2 * mt * p0[1] + 3 * mt2 * t * p1[1] + 3 * mt * t2 * p2[1] + t2 * t * p3[1],
   ];
-  for (let i = 0; i < pts.length - 1; i += 1) {
-    doc.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+}
+
+function drawIntegralSign(doc: jsPDF, x: number, topY: number, bottomY: number, width: number, em: number) {
+  const h = Math.max(em * 1.4, bottomY - topY);
+  const midY = (topY + bottomY) / 2;
+  const stemHalfW = Math.max(0.18, Math.min(em * 0.072, width * 0.16));
+  const bulbR = Math.max(0.22, stemHalfW * 1.42);
+
+  // Classical serif S-curve (matches Source Serif 4 / Times / TeX \int)
+  const topBulb: [number, number] = [x + width * 0.86, topY + bulbR * 0.92];
+  const botBulb: [number, number] = [x + width * 0.14, bottomY - bulbR * 0.92];
+  const midPt: [number, number] = [x + width * 0.5, midY];
+
+  const up1: [number, number] = [x + width * 0.60, topY - h * 0.015];
+  const up2: [number, number] = [x + width * 0.53, topY + h * 0.16];
+  const dn1: [number, number] = [x + width * 0.47, bottomY - h * 0.16];
+  const dn2: [number, number] = [x + width * 0.40, bottomY + h * 0.015];
+
+  const segsPerHalf = 14;
+  const spine: Array<[number, number]> = [];
+  for (let i = 0; i <= segsPerHalf; i += 1) {
+    spine.push(evalCubicBezier(topBulb, up1, up2, midPt, i / segsPerHalf));
   }
+  for (let i = 1; i <= segsPerHalf; i += 1) {
+    spine.push(evalCubicBezier(midPt, dn1, dn2, botBulb, i / segsPerHalf));
+  }
+
+  // Offset spine along its unit normal with smooth classical calligraphic taper
+  const leftEdge: Array<[number, number]> = [];
+  const rightEdge: Array<[number, number]> = [];
+  const total = spine.length - 1;
+  for (let i = 0; i <= total; i += 1) {
+    const prev = spine[Math.max(0, i - 1)];
+    const next = spine[Math.min(total, i + 1)];
+    const dx = next[0] - prev[0];
+    const dy = next[1] - prev[1];
+    const len = Math.hypot(dx, dy) || 1;
+    // Normal pointing roughly right/left across the descending curve
+    const nx = dy / len;
+    const ny = -dx / len;
+    const t = i / total;
+    const halfW = stemHalfW * (0.34 + 0.66 * Math.pow(Math.sin(Math.PI * t), 0.72));
+    leftEdge.push([spine[i][0] + nx * halfW, spine[i][1] + ny * halfW]);
+    rightEdge.push([spine[i][0] - nx * halfW, spine[i][1] - ny * halfW]);
+  }
+
+  const outline: Array<[number, number]> = [...leftEdge, ...rightEdge.reverse()];
+  const relLines: Array<[number, number]> = [];
+  for (let i = 1; i < outline.length; i += 1) {
+    relLines.push([outline[i][0] - outline[i - 1][0], outline[i][1] - outline[i - 1][1]]);
+  }
+
+  doc.setFillColor(24, 24, 27);
+  doc.lines(relLines, outline[0][0], outline[0][1], [1, 1], 'F', true);
+  doc.circle(topBulb[0], topBulb[1], bulbR, 'F');
+  doc.circle(botBulb[0], botBulb[1], bulbR, 'F');
+}
+
+interface IntegralLayout {
+  signAsc: number;
+  signDesc: number;
+  intW: number;
+  loB: MathBox;
+  hiB: MathBox;
+  upperOffsetX: number;
+  lowerOffsetX: number;
+  upperBaselineOffsetY: number;
+  lowerBaselineOffsetY: number;
+  bodyB: MathBox;
+  bodyOffsetX: number;
+  dVarOffsetX: number;
+  totalWidth: number;
+  ascent: number;
+  descent: number;
+}
+
+function computeIntegralLayout(
+  doc: jsPDF,
+  node: Extract<MathNode, { type: 'integral' }>,
+  sizePt: number
+): IntegralLayout {
+  const em = sizePt * PT_TO_MM;
+  const subSize = sizePt * 0.68;
+  const bodyB = measureMathList(doc, node.integrand, sizePt);
+  const signAsc = Math.max(em * 1.16, bodyB.ascent + em * 0.16);
+  const signDesc = Math.max(em * 0.66, bodyB.descent + em * 0.16);
+  const signH = signAsc + signDesc;
+  const intW = Math.max(em * 0.64, Math.min(em * 0.94, signH * 0.34));
+
+  const emptyBox: MathBox = { width: 0, ascent: 0, descent: 0 };
+  const loB = node.definite ? measureMathList(doc, node.lower, subSize) : emptyBox;
+  const hiB = node.definite ? measureMathList(doc, node.upper, subSize) : emptyBox;
+
+  const upperOffsetX = intW * 1.06;
+  const lowerOffsetX = intW * 0.70;
+  let upperBaselineOffsetY = -signAsc + hiB.ascent * 0.72;
+  let lowerBaselineOffsetY = signDesc + loB.ascent * 0.28;
+
+  if (node.definite) {
+    const upperBottom = upperBaselineOffsetY + hiB.descent;
+    const lowerTop = lowerBaselineOffsetY - loB.ascent;
+    const minGap = em * 0.2;
+    if (lowerTop - upperBottom < minGap) {
+      const push = (minGap - (lowerTop - upperBottom)) / 2;
+      upperBaselineOffsetY -= push;
+      lowerBaselineOffsetY += push;
+    }
+  }
+
+  const limRight = node.definite
+    ? Math.max(upperOffsetX + hiB.width, lowerOffsetX + loB.width)
+    : intW;
+  const bodyOffsetX = limRight + (node.definite ? em * 0.22 : em * 0.12);
+  const dVarLabel = `d${node.variable}`;
+  const dVarW = measureText(doc, dVarLabel, sizePt, true);
+  const dVarOffsetX = bodyOffsetX + bodyB.width + em * 0.24;
+
+  const ascent = Math.max(
+    signAsc,
+    bodyB.ascent,
+    node.definite ? -upperBaselineOffsetY + hiB.ascent : 0
+  );
+  const descent = Math.max(
+    signDesc,
+    bodyB.descent,
+    node.definite ? lowerBaselineOffsetY + loB.descent : 0
+  );
+
+  return {
+    signAsc,
+    signDesc,
+    intW,
+    loB,
+    hiB,
+    upperOffsetX,
+    lowerOffsetX,
+    upperBaselineOffsetY,
+    lowerBaselineOffsetY,
+    bodyB,
+    bodyOffsetX,
+    dVarOffsetX,
+    totalWidth: dVarOffsetX + dVarW,
+    ascent,
+    descent,
+  };
 }
 
 function drawSigmaSign(doc: jsPDF, x: number, topY: number, bottomY: number, width: number) {
@@ -580,18 +720,11 @@ function measureMathNode(doc: jsPDF, node: MathNode, sizePt: number): MathBox {
       return { width: c.width + bangW + em * 0.1, ascent: c.ascent, descent: c.descent };
     }
     case 'integral': {
-      const intW = em * 0.72;
-      const loB = node.definite ? measureMathList(doc, node.lower, subSize) : { width: 0, ascent: 0, descent: 0 };
-      const hiB = node.definite ? measureMathList(doc, node.upper, subSize) : { width: 0, ascent: 0, descent: 0 };
-      const limW = Math.max(loB.width, hiB.width);
-      const bodyB = measureMathList(doc, node.integrand, sizePt);
-      const dVarW = em * 0.25 + measureText(doc, `d${node.variable}`, sizePt, true);
-      const signAsc = em * 1.15;
-      const signDesc = em * 0.65;
+      const lay = computeIntegralLayout(doc, node, sizePt);
       return {
-        width: intW + (node.definite ? limW + em * 0.16 : em * 0.1) + bodyB.width + dVarW,
-        ascent: Math.max(signAsc, bodyB.ascent, node.definite ? signAsc * 0.65 + hiB.ascent + hiB.descent : 0),
-        descent: Math.max(signDesc, bodyB.descent, node.definite ? signDesc * 0.6 + loB.ascent + loB.descent : 0),
+        width: lay.totalWidth,
+        ascent: lay.ascent,
+        descent: lay.descent,
       };
     }
     case 'derivative': {
@@ -872,25 +1005,17 @@ function drawMathNode(
       return c.width + measureText(doc, '!', sizePt) + em * 0.1;
     }
     case 'integral': {
-      const intW = em * 0.72;
-      const topY = baselineY - em * 1.1;
-      const botY = baselineY + em * 0.62;
-      drawIntegralSign(doc, x, topY, botY, intW);
-      let limW = 0;
+      const lay = computeIntegralLayout(doc, node, sizePt);
+      const limSize = sizePt * 0.68;
+      drawIntegralSign(doc, x, baselineY - lay.signAsc, baselineY + lay.signDesc, lay.intW, em);
       if (node.definite) {
-        const loB = measureMathList(doc, node.lower, subSize);
-        const hiB = measureMathList(doc, node.upper, subSize);
-        limW = Math.max(loB.width, hiB.width);
-        drawMathList(doc, node.upper, x + intW * 0.92, topY + em * 0.2, subSize);
-        drawMathList(doc, node.lower, x + intW * 0.68, botY + hiB.descent * 0.1 + em * 0.05, subSize);
+        drawMathList(doc, node.upper, x + lay.upperOffsetX, baselineY + lay.upperBaselineOffsetY, limSize);
+        drawMathList(doc, node.lower, x + lay.lowerOffsetX, baselineY + lay.lowerBaselineOffsetY, limSize);
       }
-      const bodyX = x + intW + (node.definite ? limW + em * 0.16 : em * 0.1);
-      const bodyB = measureMathList(doc, node.integrand, sizePt);
-      drawMathList(doc, node.integrand, bodyX, baselineY, sizePt);
-      const dX = bodyX + bodyB.width + em * 0.25;
+      drawMathList(doc, node.integrand, x + lay.bodyOffsetX, baselineY, sizePt);
       setSerif(doc, sizePt, true);
-      doc.text(`d${node.variable}`, dX, baselineY);
-      return dX + measureText(doc, `d${node.variable}`, sizePt, true) - x;
+      doc.text(`d${node.variable}`, x + lay.dVarOffsetX, baselineY);
+      return lay.totalWidth;
     }
     case 'derivative': {
       const isPartial = node.kind === 'partial';

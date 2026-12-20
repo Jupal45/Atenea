@@ -96,13 +96,13 @@ function MathZone({
         e.stopPropagation();
         onSelectPath({ nodeId, containerKey });
       }}
-      className={`inline-flex items-center justify-center gap-0.5 min-w-[1.2em] min-h-[1.15em] transition-colors ${
+      className={`inline-flex items-center justify-center gap-0.5 transition-colors ${
         interactive
           ? isActive
-            ? 'bg-[#EFF6FF] ring-1 ring-[#1E40AF] px-1 py-0.5 cursor-pointer'
+            ? 'min-w-[1.2em] min-h-[1.15em] bg-[#EFF6FF] ring-1 ring-[#1E40AF] px-1 py-0.5 cursor-pointer'
             : nodes.length === 0
-              ? 'border border-dashed border-[#A1A1AA] px-1 py-0.5 cursor-pointer hover:border-[#1E40AF]'
-              : 'px-0.5 cursor-pointer hover:bg-[#F4F4F5]'
+              ? 'min-w-[1.2em] min-h-[1.15em] border border-dashed border-[#A1A1AA] px-1 py-0.5 cursor-pointer hover:border-[#1E40AF]'
+              : 'min-w-[1.2em] min-h-[1.15em] px-0.5 cursor-pointer hover:bg-[#F4F4F5]'
           : ''
       } ${className}`}
     >
@@ -295,7 +295,7 @@ function MathNodeView({
           <span className="inline-flex items-center">
             <span className="text-[1.9em] leading-none font-normal select-none -mt-[0.05em]">∫</span>
             {node.definite && (
-              <span className="inline-flex flex-col justify-between text-[0.64em] -ml-[0.12em] mr-0.5 leading-none gap-2">
+              <span className="inline-flex flex-col justify-between text-[0.64em] ml-[0.06em] mr-0.5 leading-none gap-2">
                 <MathZone {...zoneProps('upper', node.upper, 'b')} />
                 <MathZone {...zoneProps('lower', node.lower, 'a')} />
               </span>

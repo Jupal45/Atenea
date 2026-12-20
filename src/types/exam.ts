@@ -14,6 +14,8 @@ export interface SlotConfig {
   allowZero: boolean;
   parity: 'any' | 'even' | 'odd';
   relations: SlotRelation[];
+  /** Optional explicit discrete list of allowed random values (overrides min..max when non-empty; still excludes 1) */
+  allowedValues?: number[];
 }
 
 export type MathNode =

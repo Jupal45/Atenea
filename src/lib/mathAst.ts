@@ -432,6 +432,194 @@ export function updateSlotConfig(
   });
 }
 
+export function renameSlotLabel(nodes: MathNode[], slotId: string, rawLabel: string): MathNode[] {
+  const label = rawLabel.trim().slice(0, 6);
+  if (!label) return nodes;
+  return nodes.map((n) => {
+    if (n.type === 'slot' && n.id === slotId) {
+      return { ...n, label };
+    }
+    const keys = getChildContainerKeys(n);
+    if (keys.length === 0) return n;
+    const updated: Record<string, unknown> = { ...n };
+    let changed = false;
+    for (const key of keys) {
+      const children = getContainerList(n, key);
+      if (children) {
+        const next = renameSlotLabel(children, slotId, label);
+        if (next !== children) {
+          updated[key] = next;
+          changed = true;
+        }
+      }
+    }
+    return changed ? (updated as MathNode) : n;
+  });
+}
+
+function migrateRelationsForReplacedSlot(
+  nodes: MathNode[],
+  replacedSlotId: string,
+  numericValue: number | null
+): MathNode[] {
+  return nodes.map((n) => {
+    if (n.type === 'slot') {
+      const hasRef = n.config.relations.some(
+        (r) => r.targetType === 'slot' && r.targetSlotId === replacedSlotId
+      );
+      if (!hasRef) return n;
+      const relations = n.config.relations.flatMap((r) => {
+        if (r.targetType !== 'slot' || r.targetSlotId !== replacedSlotId) return [r];
+        if (numericValue !== null && Number.isFinite(numericValue)) {
+          return [{ op: r.op, targetType: 'number' as const, targetValue: numericValue }];
+        }
+        return [];
+      });
+      return { ...n, config: { ...n.config, relations } };
+    }
+    const keys = getChildContainerKeys(n);
+    if (keys.length === 0) return n;
+    const updated: Record<string, unknown> = { ...n };
+    let changed = false;
+    for (const key of keys) {
+      const children = getContainerList(n, key);
+      if (children) {
+        const next = migrateRelationsForReplacedSlot(children, replacedSlotId, numericValue);
+        if (next !== children) {
+          updated[key] = next;
+          changed = true;
+        }
+      }
+    }
+    return changed ? (updated as MathNode) : n;
+  });
+}
+
+export function replaceNodeById(
+  nodes: MathNode[],
+  targetId: string,
+  replacements: MathNode[]
+): MathNode[] {
+  const out: MathNode[] = [];
+  let changed = false;
+  for (const n of nodes) {
+    if (n.id === targetId) {
+      out.push(...replacements);
+      changed = true;
+      continue;
+    }
+    const keys = getChildContainerKeys(n);
+    if (keys.length === 0) {
+      out.push(n);
+      continue;
+    }
+    const updated: Record<string, unknown> = { ...n };
+    let childChanged = false;
+    for (const key of keys) {
+      const children = getContainerList(n, key);
+      if (children) {
+        const next = replaceNodeById(children, targetId, replacements);
+        if (next !== children) {
+          updated[key] = next;
+          childChanged = true;
+        }
+      }
+    }
+    if (childChanged) {
+      out.push(updated as MathNode);
+      changed = true;
+    } else {
+      out.push(n);
+    }
+  }
+  return changed ? out : nodes;
+}
+
+/**
+ * Replaces a random slot node anywhere in the AST with a fixed number, symbol,
+ * or another MathNode, automatically updating any remaining SlotRelations that
+ * referenced the removed slot.
+ */
+export function replaceSlotWithNode(
+  nodes: MathNode[],
+  slotId: string,
+  replacement: MathNode
+): MathNode[] {
+  const replaced = replaceNodeById(nodes, slotId, [replacement]);
+  if (replaced === nodes) return nodes;
+  const numericValue =
+    replacement.type === 'number' && /^-?\d+(\.\d+)?$/.test(replacement.value.trim())
+      ? Number(replacement.value.trim())
+      : null;
+  // If replacing with another slot, retarget relations to that new slot id
+  if (replacement.type === 'slot' && replacement.id !== slotId) {
+    const retarget = (list: MathNode[]): MathNode[] =>
+      list.map((n) => {
+        if (n.type === 'slot') {
+          const hasRef = n.config.relations.some(
+            (r) => r.targetType === 'slot' && r.targetSlotId === slotId
+          );
+          if (!hasRef) return n;
+          return {
+            ...n,
+            config: {
+              ...n.config,
+              relations: n.config.relations.map((r) =>
+                r.targetType === 'slot' && r.targetSlotId === slotId
+                  ? { ...r, targetSlotId: replacement.id }
+                  : r
+              ),
+            },
+          };
+        }
+        const keys = getChildContainerKeys(n);
+        if (keys.length === 0) return n;
+        const updated: Record<string, unknown> = { ...n };
+        let ch = false;
+        for (const key of keys) {
+          const children = getContainerList(n, key);
+          if (children) {
+            const next = retarget(children);
+            if (next !== children) {
+              updated[key] = next;
+              ch = true;
+            }
+          }
+        }
+        return ch ? (updated as MathNode) : n;
+      });
+    return retarget(replaced);
+  }
+  return migrateRelationsForReplacedSlot(replaced, slotId, numericValue);
+}
+
+export function updateIntegralNode(
+  nodes: MathNode[],
+  integralId: string,
+  patch: Partial<Pick<Extract<MathNode, { type: 'integral' }>, 'definite' | 'variable'>>
+): MathNode[] {
+  return nodes.map((n) => {
+    if (n.type === 'integral' && n.id === integralId) {
+      return { ...n, ...patch };
+    }
+    const keys = getChildContainerKeys(n);
+    if (keys.length === 0) return n;
+    const updated: Record<string, unknown> = { ...n };
+    let changed = false;
+    for (const key of keys) {
+      const children = getContainerList(n, key);
+      if (children) {
+        const next = updateIntegralNode(children, integralId, patch);
+        if (next !== children) {
+          updated[key] = next;
+          changed = true;
+        }
+      }
+    }
+    return changed ? (updated as MathNode) : n;
+  });
+}
+
 export function substituteSlots(nodes: MathNode[], values: Record<string, number>): MathNode[] {
   return nodes.map((n) => {
     if (n.type === 'slot') {

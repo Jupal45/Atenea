@@ -93,7 +93,8 @@ function normalizeMark(mark: string | null | undefined): DetectedBubbleMark {
 export function buildReviewItems(
   serverResponse: ServerReviewResponse,
   matchedVersion: GeneratedExamVersion | null,
-  exam?: Exam
+  exam?: Exam,
+  preferResponseKey = false
 ): ReviewItem[] {
   const byNumber = new Map(serverResponse.questions.map((q) => [q.number, q]));
 
@@ -102,7 +103,18 @@ export function buildReviewItems(
       const detected = byNumber.get(gq.number);
       const isOpenEnded = gq.evaluationStatus === 'open';
       const detectedMark = isOpenEnded ? null : normalizeMark(detected?.detectedMark);
-      const correctOption = isOpenEnded ? null : gq.correctLetter;
+      const rawRespKey = detected?.correctOption
+        ? detected.correctOption.toUpperCase().trim()
+        : null;
+      const respKeyLetter =
+        rawRespKey && (OPTION_LETTERS as readonly string[]).includes(rawRespKey)
+          ? (rawRespKey as OptionLetter)
+          : null;
+      const correctOption = isOpenEnded
+        ? null
+        : preferResponseKey && respKeyLetter
+          ? respKeyLetter
+          : gq.correctLetter;
       const autoCorrect = isOpenEnded
         ? null
         : correctOption !== null && detectedMark === correctOption;
@@ -118,7 +130,7 @@ export function buildReviewItems(
         detectedMark,
         correctOption,
         correctAnswerText: isOpenEnded ? gq.teacherNote.trim() || null : gq.correctLabel,
-        source: 'exact',
+        source: preferResponseKey && respKeyLetter ? 'pdf' : 'exact',
         autoCorrect,
         manualDecision: 'pending',
       };
@@ -173,6 +185,26 @@ export function applyManualDecision(
       ? { ...item, manualDecision: decision }
       : item
   );
+}
+
+/**
+ * Lets the teacher override a detected bubble mark on an objective question
+ * (e.g. faint pencil or glare) and updates correctness immediately.
+ */
+export function applyDetectedMarkOverride(
+  items: ReviewItem[],
+  questionNumber: number,
+  mark: DetectedBubbleMark
+): ReviewItem[] {
+  return items.map((item) => {
+    if (item.number !== questionNumber || item.isOpenEnded) return item;
+    const autoCorrect = item.correctOption !== null && mark === item.correctOption;
+    return {
+      ...item,
+      detectedMark: mark,
+      autoCorrect,
+    };
+  });
 }
 
 export function computeReviewSummary(items: ReviewItem[]): ReviewSummary {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, BookmarkPlus, Plus, Trash2 } from 'lucide-react';
 import type {
   CoverConfig,
@@ -14,7 +14,6 @@ import type {
   Template,
 } from '../types/exam';
 import {
-  alignClassFor,
   computeLogoBoxMm,
   COVER_EXTRA_TEXT_POSITIONS,
   COVER_FONT_GROUPS,
@@ -25,13 +24,16 @@ import {
   mergeCoverTypography,
   normalizeCoverExtraTexts,
 } from '../lib/coverStyle';
-import { CoverFloatLogo, CoverLogoRow, getWrappableSingleLogo } from './CoverLogoRow';
+import { buildCoverPreviewPdfBytes } from '../lib/pdfExport';
+import { getWrappableSingleLogo } from './CoverLogoRow';
+import { PdfPageCanvas } from './PdfPageCanvas';
 
 interface CoverEditorProps {
   cover: CoverConfig;
   questionCount: number;
   totalPoints: number;
   previewCode?: string;
+  paperSize?: 'letter' | 'a4';
   availableCoverTemplates?: Template[];
   onApplyCoverTemplate?: (template: Template) => void;
   onSaveCoverTemplate?: () => void;
@@ -59,6 +61,7 @@ export function CoverEditor({
   questionCount,
   totalPoints,
   previewCode = 'A7K3M',
+  paperSize = 'letter',
   availableCoverTemplates,
   onApplyCoverTemplate,
   onSaveCoverTemplate,
@@ -66,14 +69,38 @@ export function CoverEditor({
 }: CoverEditorProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [activeTextKey, setActiveTextKey] = useState<CoverTextKey>('title');
+  const [previewPdfBytes, setPreviewPdfBytes] = useState<Uint8Array | null>(null);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  const hasGeneratedRef = useRef(false);
 
   const typography = mergeCoverTypography(cover.typography);
   const extraTexts = normalizeCoverExtraTexts(cover.extraTexts);
-  const headerExtraTexts = extraTexts.filter((t) => t.position === 'header' && t.text.trim());
-  const afterInstExtraTexts = extraTexts.filter(
-    (t) => t.position === 'after-institution' && t.text.trim()
-  );
-  const footerExtraTexts = extraTexts.filter((t) => t.position === 'footer' && t.text.trim());
+
+  useEffect(() => {
+    let cancelled = false;
+    const delayMs = hasGeneratedRef.current ? 220 : 0;
+    const timer = window.setTimeout(() => {
+      setGeneratingPdf(true);
+      buildCoverPreviewPdfBytes(cover, previewCode, questionCount, totalPoints, paperSize)
+        .then((bytes) => {
+          if (!cancelled) {
+            hasGeneratedRef.current = true;
+            setPreviewPdfBytes(bytes);
+          }
+        })
+        .catch(() => {
+          // Keep last valid rendered preview on transient errors
+        })
+        .finally(() => {
+          if (!cancelled) setGeneratingPdf(false);
+        });
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [cover, previewCode, questionCount, totalPoints, paperSize]);
 
   const update = <K extends keyof CoverConfig>(key: K, value: CoverConfig[K]) => {
     onChange({ ...cover, [key]: value });
@@ -187,14 +214,14 @@ export function CoverEditor({
     );
   };
 
-  const activeFields = cover.studentFields.filter((f) => f.enabled);
   const activeLogoGroups =
     (cover.logos.some((l) => l.align === 'left') ? 1 : 0) +
     (cover.logos.some((l) => l.align === 'center') ? 1 : 0) +
     (cover.logos.some((l) => l.align === 'right') ? 1 : 0);
 
-  // Scale mm -> miniature preview px (~460px wide with p-9 represents 215.9mm Letter => ~1.8 px/mm)
-  const mmToPx = (mm: number) => Math.round(mm * 1.8);
+  const isA4 = paperSize === 'a4';
+  const aspectClass = isA4 ? 'aspect-[210/297]' : 'aspect-[8.5/11]';
+  const paperLabel = isA4 ? 'A4' : 'Tamaño Carta';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
@@ -961,257 +988,22 @@ export function CoverEditor({
         </div>
       </div>
 
-      {/* Right: Live printable cover sheet preview (full Letter proportion) */}
+      {/* Right: Real jsPDF cover sheet preview (exact exported Page 1) */}
       <div className="lg:col-span-6 lg:sticky lg:top-8">
-        <div className="text-xs text-[#71717A] mb-2.5 flex items-center justify-between">
+        <div className="text-xs text-[#71717A] mb-2.5 flex items-center justify-between gap-2">
           <span>Vista previa — Página 1</span>
-          <span className="font-mono tabular-nums">Tamaño Carta</span>
+          <span className="font-mono tabular-nums">
+            {generatingPdf && previewPdfBytes ? 'Actualizando PDF…' : paperLabel}
+          </span>
         </div>
-        <div
-          className={`relative bg-white aspect-[8.5/11] w-full max-w-[460px] mx-auto paper-sheet overflow-hidden flex flex-col justify-between p-9 ${
-            cover.style === 'academic'
-              ? 'border border-[#18181B] ring-4 ring-inset ring-white outline outline-1 outline-[#18181B] -outline-offset-8'
-              : 'border border-[#E4E4E7]'
-          }`}
-        >
-          {cover.style === 'editorial' && (
-            <div className="absolute left-0 top-0 bottom-0 w-3 bg-[#1D3557]" aria-hidden="true" />
-          )}
-
-          <div className={cover.style === 'editorial' ? 'pl-2' : ''}>
-            {(() => {
-              const wrappableLogo = getWrappableSingleLogo(cover.logos);
-              return (
-                <>
-                  {!wrappableLogo && cover.logos.length > 0 && (
-                    <CoverLogoRow
-                      logos={cover.logos}
-                      mmToPx={mmToPx}
-                      innerWidthMm={171.9}
-                      className="mb-2.5"
-                    />
-                  )}
-
-                  {cover.showVersionCode && !wrappableLogo && (
-                    <div className="flex justify-end mb-2">
-                      <div className="border border-[#18181B] px-2.5 py-0.5 text-center shrink-0">
-                        <div className="text-[7px] text-[#71717A] tracking-wider uppercase">
-                          Versión
-                        </div>
-                        <div className="text-xs font-mono font-semibold text-[#18181B]">V-01</div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flow-root">
-                    {wrappableLogo && (
-                      <CoverFloatLogo
-                        logo={wrappableLogo}
-                        mmToPx={mmToPx}
-                        innerWidthMm={171.9}
-                      />
-                    )}
-
-                    {cover.showVersionCode && wrappableLogo && (
-                      <div
-                        className={`border border-[#18181B] px-2 py-0.5 text-center shrink-0 mb-1.5 ${
-                          wrappableLogo.align === 'right'
-                            ? 'float-left mr-3'
-                            : 'float-right ml-3'
-                        }`}
-                      >
-                        <div className="text-[6px] text-[#71717A] tracking-wider uppercase">
-                          Versión
-                        </div>
-                        <div className="text-[11px] font-mono font-semibold text-[#18181B] leading-tight">
-                          V-01
-                        </div>
-                      </div>
-                    )}
-
-                    {headerExtraTexts.map((item) => (
-                      <p
-                        key={item.id}
-                        data-cover-extra="header"
-                        style={{
-                          fontSize: `${(item.style.sizePt * 0.76).toFixed(1)}px`,
-                          fontFamily: fontFamilyCssFor(item.style.font),
-                        }}
-                        className={`${
-                          item.style.bold ? 'font-bold' : 'font-normal'
-                        } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words mb-1.5 ${alignClassFor(
-                          item.style.align
-                        )}`}
-                      >
-                        {item.text}
-                      </p>
-                    ))}
-
-                    <h3
-                      data-cover-role="title"
-                      style={{
-                        fontSize: `${(typography.title.sizePt * 0.76).toFixed(1)}px`,
-                        fontFamily: fontFamilyCssFor(typography.title.font),
-                      }}
-                      className={`${
-                        typography.title.bold ? 'font-bold' : 'font-normal'
-                      } leading-tight text-[#18181B] break-words ${alignClassFor(
-                        typography.title.align
-                      )}`}
-                    >
-                      {cover.title.trim() || 'Examen de matemáticas'}
-                    </h3>
-                    {cover.subtitle.trim() && (
-                      <p
-                        data-cover-role="subtitle"
-                        style={{
-                          fontSize: `${(typography.subtitle.sizePt * 0.76).toFixed(1)}px`,
-                          fontFamily: fontFamilyCssFor(typography.subtitle.font),
-                        }}
-                        className={`mt-1 ${
-                          typography.subtitle.bold ? 'font-bold' : 'font-normal'
-                        } italic text-[#52525B] break-words ${alignClassFor(
-                          typography.subtitle.align
-                        )}`}
-                      >
-                        {cover.subtitle}
-                      </p>
-                    )}
-
-                    {cover.institution.trim() && (
-                      <p
-                        data-cover-role="institution"
-                        style={{
-                          fontSize: `${(typography.institution.sizePt * 0.72).toFixed(1)}px`,
-                          fontFamily: fontFamilyCssFor(typography.institution.font),
-                        }}
-                        className={`mt-1.5 ${
-                          typography.institution.bold ? 'font-bold' : 'font-normal'
-                        } tracking-[0.08em] text-[#52525B] uppercase break-words ${alignClassFor(
-                          typography.institution.align
-                        )}`}
-                      >
-                        {cover.institution}
-                      </p>
-                    )}
-
-                    {afterInstExtraTexts.map((item) => (
-                      <p
-                        key={item.id}
-                        data-cover-extra="after-institution"
-                        style={{
-                          fontSize: `${(item.style.sizePt * 0.76).toFixed(1)}px`,
-                          fontFamily: fontFamilyCssFor(item.style.font),
-                        }}
-                        className={`mt-1.5 ${
-                          item.style.bold ? 'font-bold' : 'font-normal'
-                        } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words ${alignClassFor(
-                          item.style.align
-                        )}`}
-                      >
-                        {item.text}
-                      </p>
-                    ))}
-                  </div>
-                </>
-              );
-            })()}
-
-            <div className="mt-6 grid grid-cols-2 gap-y-3 gap-x-4 text-[11px]">
-              {cover.author.trim() && (
-                <div>
-                  <div className="text-[9px] text-[#71717A]">Docente</div>
-                  <div className="font-medium text-[#18181B] truncate">{cover.author}</div>
-                </div>
-              )}
-              {cover.duration.trim() && (
-                <div>
-                  <div className="text-[9px] text-[#71717A]">Duración</div>
-                  <div className="font-medium text-[#18181B]">{cover.duration}</div>
-                </div>
-              )}
-              <div>
-                <div className="text-[9px] text-[#71717A]">Puntaje total</div>
-                <div className="font-medium text-[#18181B] tabular-nums">
-                  {cover.totalScoreLabel.trim() ||
-                    `${totalPoints} ${totalPoints === 1 ? 'pt' : 'pts'}`}
-                </div>
-              </div>
-              <div>
-                <div className="text-[9px] text-[#71717A]">Reactivos</div>
-                <div className="font-medium text-[#18181B] tabular-nums">{questionCount}</div>
-              </div>
-            </div>
-
-            {activeFields.length > 0 && (
-              <div className="mt-6 border border-[#E4E4E7] p-3.5 space-y-2.5">
-                <div className="text-[8px] font-semibold tracking-wider text-[#52525B] uppercase">
-                  Datos del estudiante
-                </div>
-                {activeFields.map((f) => (
-                  <div key={f.id} className="flex items-end gap-2 text-[10px] text-[#52525B]">
-                    <span className="whitespace-nowrap">{f.label}:</span>
-                    <span className="flex-1 border-b border-[#A1A1AA]" />
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {cover.instructions.trim() && (
-              <div className="mt-5">
-                <div
-                  className={`text-[8px] font-semibold tracking-wider text-[#18181B] uppercase ${alignClassFor(
-                    typography.instructions.align
-                  )}`}
-                >
-                  Instrucciones generales
-                </div>
-                <p
-                  style={{
-                    fontSize: `${(typography.instructions.sizePt * 0.85).toFixed(1)}px`,
-                    fontFamily: fontFamilyCssFor(typography.instructions.font),
-                  }}
-                  className={`mt-1.5 ${
-                    typography.instructions.bold ? 'font-bold' : 'font-normal'
-                  } leading-relaxed text-[#3F3F46] break-words ${alignClassFor(
-                    typography.instructions.align
-                  )}`}
-                >
-                  {cover.instructions}
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className={`pt-4 space-y-2 ${cover.style === 'editorial' ? 'pl-2' : ''}`}>
-            {footerExtraTexts.length > 0 && (
-              <div className="space-y-1">
-                {footerExtraTexts.map((item) => (
-                  <p
-                    key={item.id}
-                    data-cover-extra="footer"
-                    style={{
-                      fontSize: `${(item.style.sizePt * 0.76).toFixed(1)}px`,
-                      fontFamily: fontFamilyCssFor(item.style.font),
-                    }}
-                    className={`${
-                      item.style.bold ? 'font-bold' : 'font-normal'
-                    } leading-snug text-[#3F3F46] whitespace-pre-wrap break-words ${alignClassFor(
-                      item.style.align
-                    )}`}
-                  >
-                    {item.text}
-                  </p>
-                ))}
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-2 text-[8px] text-[#A1A1AA]">
-              <span>La hoja de respuestas (alveolos) está en la página 2.</span>
-              <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
-                ID: {previewCode} · Atenea
-              </span>
-            </div>
-          </div>
+        <div className="w-full max-w-[460px] mx-auto" data-paper-size={paperSize}>
+          <PdfPageCanvas
+            pdfBytes={previewPdfBytes}
+            pageNumber={1}
+            aspectClass={aspectClass}
+            maxRenderWidthPx={560}
+            label="Vista previa de carátula"
+          />
         </div>
       </div>
     </div>

@@ -2,7 +2,14 @@ import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import type { CoverLogo, CoverTextAlign, CoverTextFont, Exam, GeneratedExamVersion } from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
-import { computeBubbleSheetLayout } from './bubbleLayout';
+import {
+  BUBBLE_SHEET_CONTENT_MARGIN_MM,
+  BUBBLE_SHEET_FIDUCIAL_MARGIN_MM,
+  BUBBLE_SHEET_FIDUCIAL_SIZE_MM,
+  BUBBLE_SHEET_HEADER_H_MM,
+  computeBubbleSheetGridHeaderYMm,
+  computeBubbleSheetLayout,
+} from './bubbleLayout';
 import {
   computeLogoBoxMm,
   DEFAULT_STOP_MESSAGE,
@@ -15,6 +22,78 @@ import { astToPlainText } from './mathAst';
 import { drawMathList, measureMathList } from './pdfMath';
 
 const PT_TO_MM = 0.352778;
+
+const PDF_SYMBOL_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/−/g, '-'],
+  [/≤/g, '<='],
+  [/≥/g, '>='],
+  [/≠/g, '!='],
+  [/≈/g, '~='],
+  [/→/g, '->'],
+  [/⇒/g, '=>'],
+  [/⇔/g, '<=>'],
+  [/∞/g, 'inf'],
+  [/π/g, 'pi'],
+  [/∂/g, 'd'],
+  [/∫/g, 'int'],
+  [/∑/g, 'sum'],
+  [/∏/g, 'prod'],
+  [/√/g, 'sqrt'],
+  [/·/g, '*'],
+  [/∈/g, ' in '],
+  [/∉/g, ' not in '],
+  [/∪/g, ' U '],
+  [/∩/g, ' n '],
+  [/∅/g, '{}'],
+  [/∀/g, 'para todo '],
+  [/∃/g, 'existe '],
+  [/α/g, 'alfa'],
+  [/β/g, 'beta'],
+  [/γ/g, 'gamma'],
+  [/δ/g, 'delta'],
+  [/ε/g, 'epsilon'],
+  [/θ/g, 'theta'],
+  [/λ/g, 'lambda'],
+  [/μ/g, 'mu'],
+  [/σ/g, 'sigma'],
+  [/φ/g, 'phi'],
+  [/ω/g, 'omega'],
+  [/Δ/g, 'Delta'],
+  [/Σ/g, 'Sigma'],
+  [/Π/g, 'Pi'],
+  [/Ω/g, 'Omega'],
+  [/ℝ/g, 'R'],
+  [/ℤ/g, 'Z'],
+  [/ℕ/g, 'N'],
+  [/ℚ/g, 'Q'],
+  [/ℂ/g, 'C'],
+  [/ᵢ/g, '_i'],
+  [/ⱼ/g, '_j'],
+  [/ₖ/g, '_k'],
+  [/ₙ/g, '_n'],
+  [/₀/g, '_0'],
+  [/₁/g, '_1'],
+  [/₂/g, '_2'],
+  [/₃/g, '_3'],
+  [/₄/g, '_4'],
+  [/₅/g, '_5'],
+  [/₆/g, '_6'],
+  [/₇/g, '_7'],
+  [/₈/g, '_8'],
+  [/₉/g, '_9'],
+];
+
+/**
+ * Replaces Unicode math characters unsupported by jsPDF's built-in WinAnsi fonts
+ * with readable ASCII equivalents while preserving Spanish accents, ×, ÷, ±, °, and ².
+ */
+export function sanitizePdfText(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of PDF_SYMBOL_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.replace(/ {2,}/g, ' ').trim();
+}
 
 async function ensureCoverFontsReady(): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts?.ready) return;
@@ -198,7 +277,8 @@ function drawCoverPage(
   version: GeneratedExamVersion,
   pageW: number,
   pageH: number,
-  logoDims: Record<string, LoadedLogoDims>
+  logoDims: Record<string, LoadedLogoDims>,
+  coverMeta?: { questionCount: number; totalPoints: number }
 ) {
   const { cover } = exam;
   const margin = 22;
@@ -222,211 +302,6 @@ function drawCoverPage(
 
   let y = 24;
 
-  // Tight logo layout: single left/right logo wraps adjacent header text beside it
-  const logos = cover.logos ?? [];
-  let wrapZone: { side: 'left' | 'right'; bottomY: number; offsetMm: number } | null = null;
-  let badgeZone: { side: 'left' | 'right'; bottomY: number; offsetMm: number } | null = null;
-
-  if (logos.length === 1 && (logos[0].align === 'left' || logos[0].align === 'right')) {
-    const logo = logos[0];
-    const logoSide: 'left' | 'right' = logo.align === 'right' ? 'right' : 'left';
-    const d = logoDims[logo.id];
-    const ratio = d ? d.widthPx / d.heightPx : logo.aspectRatio ?? 1;
-    const maxFloatW = Math.min(innerW * 0.62, innerW - 32);
-    const box = computeLogoBoxMm(logo.sizeMm, ratio, maxFloatW);
-    const logoX = logoSide === 'right' ? pageW - margin - box.widthMm : margin;
-    try {
-      doc.addImage(
-        logo.dataUrl,
-        getImageFormat(logo.dataUrl),
-        logoX,
-        y,
-        box.widthMm,
-        box.heightMm,
-        undefined,
-        'FAST'
-      );
-    } catch {
-      // Skip corrupt image gracefully
-    }
-    wrapZone = {
-      side: logoSide,
-      bottomY: y + box.heightMm + 2,
-      offsetMm: box.widthMm + 4,
-    };
-
-    if (cover.showVersionCode) {
-      const badgeW = 24;
-      const badgeH = 11;
-      const badgeSide: 'left' | 'right' = logoSide === 'right' ? 'left' : 'right';
-      const badgeX = badgeSide === 'right' ? pageW - margin - badgeW : margin;
-      doc.setDrawColor(24, 24, 27);
-      doc.setLineWidth(0.35);
-      doc.rect(badgeX, y, badgeW, badgeH);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
-      doc.setTextColor(113, 113, 122);
-      doc.text('VERSIÓN', badgeX + badgeW / 2, y + 3.8, { align: 'center' });
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(24, 24, 27);
-      doc.text(version.versionCode, badgeX + badgeW / 2, y + 8.8, { align: 'center' });
-      badgeZone = {
-        side: badgeSide,
-        bottomY: y + badgeH + 2,
-        offsetMm: badgeW + 4,
-      };
-    }
-  } else if (logos.length > 0) {
-    const groups: Record<'left' | 'center' | 'right', CoverLogo[]> = {
-      left: logos.filter((l) => l.align === 'left'),
-      center: logos.filter((l) => l.align === 'center'),
-      right: logos.filter((l) => l.align === 'right'),
-    };
-    const gap = 3.5;
-    let maxRowH = 0;
-
-    const activeGroups =
-      (groups.left.length > 0 ? 1 : 0) +
-      (groups.center.length > 0 ? 1 : 0) +
-      (groups.right.length > 0 ? 1 : 0);
-    const maxGroupW =
-      activeGroups <= 1 ? innerW : activeGroups === 2 ? innerW * 0.48 : innerW * 0.32;
-
-    const sized = (list: CoverLogo[]) => {
-      const count = Math.max(1, list.length);
-      const totalGap = Math.max(0, count - 1) * gap;
-      const perLogoMaxW = count === 1 ? maxGroupW : Math.max(14, (maxGroupW - totalGap) / count);
-      return list.map((logo) => {
-        const d = logoDims[logo.id];
-        const ratio = d ? d.widthPx / d.heightPx : logo.aspectRatio ?? 1;
-        const box = computeLogoBoxMm(logo.sizeMm, ratio, perLogoMaxW);
-        return { logo, w: box.widthMm, h: box.heightMm };
-      });
-    };
-
-    const leftSized = sized(groups.left);
-    const centerSized = sized(groups.center);
-    const rightSized = sized(groups.right);
-
-    [...leftSized, ...centerSized, ...rightSized].forEach((item) => {
-      maxRowH = Math.max(maxRowH, item.h);
-    });
-
-    let lx = margin;
-    leftSized.forEach(({ logo, w, h }) => {
-      try {
-        doc.addImage(logo.dataUrl, getImageFormat(logo.dataUrl), lx, y + (maxRowH - h) / 2, w, h, undefined, 'FAST');
-      } catch {
-        // Skip corrupt image gracefully
-      }
-      lx += w + gap;
-    });
-
-    const totalCenterW =
-      centerSized.reduce((acc, it) => acc + it.w, 0) +
-      Math.max(0, centerSized.length - 1) * gap;
-    let cx = margin + (innerW - totalCenterW) / 2;
-    centerSized.forEach(({ logo, w, h }) => {
-      try {
-        doc.addImage(logo.dataUrl, getImageFormat(logo.dataUrl), cx, y + (maxRowH - h) / 2, w, h, undefined, 'FAST');
-      } catch {
-        // Skip corrupt image gracefully
-      }
-      cx += w + gap;
-    });
-
-    const totalRightW =
-      rightSized.reduce((acc, it) => acc + it.w, 0) +
-      Math.max(0, rightSized.length - 1) * gap;
-    let rx = pageW - margin - totalRightW;
-    rightSized.forEach(({ logo, w, h }) => {
-      try {
-        doc.addImage(logo.dataUrl, getImageFormat(logo.dataUrl), rx, y + (maxRowH - h) / 2, w, h, undefined, 'FAST');
-      } catch {
-        // Skip corrupt image gracefully
-      }
-      rx += w + gap;
-    });
-
-    y += maxRowH + 4;
-
-    if (cover.showVersionCode) {
-      const badgeW = 26;
-      const badgeH = 11;
-      doc.setDrawColor(24, 24, 27);
-      doc.setLineWidth(0.35);
-      doc.rect(pageW - margin - badgeW, y, badgeW, badgeH);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
-      doc.setTextColor(113, 113, 122);
-      doc.text('VERSIÓN', pageW - margin - badgeW / 2, y + 3.8, { align: 'center' });
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10.5);
-      doc.setTextColor(24, 24, 27);
-      doc.text(version.versionCode, pageW - margin - badgeW / 2, y + 8.9, { align: 'center' });
-      badgeZone = { side: 'right', bottomY: y + badgeH + 2, offsetMm: badgeW + 4 };
-    }
-  } else {
-    y = 30;
-    if (cover.showVersionCode) {
-      const badgeW = 26;
-      const badgeH = 11;
-      doc.setDrawColor(24, 24, 27);
-      doc.setLineWidth(0.35);
-      doc.rect(pageW - margin - badgeW, y, badgeW, badgeH);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
-      doc.setTextColor(113, 113, 122);
-      doc.text('VERSIÓN', pageW - margin - badgeW / 2, y + 3.8, { align: 'center' });
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10.5);
-      doc.setTextColor(24, 24, 27);
-      doc.text(version.versionCode, pageW - margin - badgeW / 2, y + 8.9, { align: 'center' });
-      badgeZone = { side: 'right', bottomY: y + badgeH + 2, offsetMm: badgeW + 4 };
-    }
-  }
-
-  const headerBoxFor = (atY: number): { left: number; width: number } => {
-    let left = margin;
-    let right = pageW - margin;
-    if (wrapZone && atY < wrapZone.bottomY) {
-      if (wrapZone.side === 'left') left += wrapZone.offsetMm;
-      else right -= wrapZone.offsetMm;
-    }
-    if (badgeZone && atY < badgeZone.bottomY) {
-      if (badgeZone.side === 'left') left += badgeZone.offsetMm;
-      else right -= badgeZone.offsetMm;
-    }
-    const width = right - left;
-    if (width < 46) {
-      // Narrow middle gap would crush the heading; flow cleanly below the shorter obstacle
-      return { left: margin, width: innerW };
-    }
-    return { left, width };
-  };
-
-  const ensureReadableHeaderY = (atY: number): number => {
-    let left = margin;
-    let right = pageW - margin;
-    if (wrapZone && atY < wrapZone.bottomY) {
-      if (wrapZone.side === 'left') left += wrapZone.offsetMm;
-      else right -= wrapZone.offsetMm;
-    }
-    if (badgeZone && atY < badgeZone.bottomY) {
-      if (badgeZone.side === 'left') left += badgeZone.offsetMm;
-      else right -= badgeZone.offsetMm;
-    }
-    if (right - left < 46) {
-      const bottoms = [
-        wrapZone && atY < wrapZone.bottomY ? wrapZone.bottomY : 0,
-        badgeZone && atY < badgeZone.bottomY ? badgeZone.bottomY : 0,
-      ].filter((v) => v > 0);
-      return bottoms.length > 0 ? Math.min(...bottoms) : atY;
-    }
-    return atY;
-  };
-
   const typo = mergeCoverTypography(cover.typography);
   const extraTexts = normalizeCoverExtraTexts(cover.extraTexts);
   const headerExtras = extraTexts.filter((t) => t.position === 'header' && t.text.trim());
@@ -435,9 +310,34 @@ function drawCoverPage(
   );
   const footerExtras = extraTexts.filter((t) => t.position === 'footer' && t.text.trim());
 
+  const logos = cover.logos ?? [];
+  const leftLogos = logos.filter((l) => l.align === 'left');
+  const centerLogos = logos.filter((l) => l.align === 'center');
+  const rightLogos = logos.filter((l) => l.align === 'right');
+
+  const drawVersionBadgeAt = (bx: number, by: number, bw: number, bh: number) => {
+    doc.setDrawColor(24, 24, 27);
+    doc.setLineWidth(0.35);
+    doc.rect(bx, by, bw, bh);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(113, 113, 122);
+    doc.text('VERSIÓN', bx + bw / 2, by + 3.8, { align: 'center' });
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(24, 24, 27);
+    doc.text(version.versionCode, bx + bw / 2, by + 8.8, { align: 'center' });
+  };
+
+  // Optional header extras sit cleanly above the title + logo band
+  if (cover.showVersionCode && rightLogos.length > 0 && headerExtras.length === 0) {
+    const badgeW = 24;
+    const badgeH = 10.5;
+    drawVersionBadgeAt(pageW - margin - badgeW, 18, badgeW, badgeH);
+    y = 32;
+  }
+
   for (const item of headerExtras) {
-    y = ensureReadableHeaderY(y);
-    const box = headerBoxFor(y);
     const h = drawCoverTextBlock(
       doc,
       item.text.trim(),
@@ -447,36 +347,179 @@ function drawCoverPage(
       item.style.bold ? 'bold' : 'normal',
       false,
       [63, 63, 70],
-      box.left,
-      box.width,
+      margin,
+      innerW,
       y,
       1.24
     );
     y += h + 2;
   }
 
-  y = ensureReadableHeaderY(y);
-  const titleBox = headerBoxFor(y);
+  if (cover.showVersionCode && rightLogos.length > 0 && headerExtras.length > 0) {
+    const badgeW = 24;
+    const badgeH = 10.5;
+    drawVersionBadgeAt(pageW - margin - badgeW, y, badgeW, badgeH);
+    y += badgeH + 3;
+  }
+
+  // Size left/right/center logo groups so left & right logos flank the title
+  // and stay vertically centered with the title line itself.
+  const gap = 3.5;
+  const sideMaxW =
+    leftLogos.length > 0 && rightLogos.length > 0
+      ? innerW * 0.27
+      : innerW * 0.34;
+  const sizeGroup = (list: CoverLogo[], maxGroupW: number) => {
+    if (list.length === 0) return [] as Array<{ logo: CoverLogo; w: number; h: number }>;
+    const totalGap = Math.max(0, list.length - 1) * gap;
+    const perLogoMaxW = list.length === 1 ? maxGroupW : Math.max(12, (maxGroupW - totalGap) / list.length);
+    return list.map((logo) => {
+      const d = logoDims[logo.id];
+      const ratio = d ? d.widthPx / d.heightPx : logo.aspectRatio ?? 1;
+      const box = computeLogoBoxMm(logo.sizeMm, ratio, perLogoMaxW);
+      return { logo, w: box.widthMm, h: box.heightMm };
+    });
+  };
+
+  const leftSized = sizeGroup(leftLogos, sideMaxW);
+  const rightSized = sizeGroup(rightLogos, sideMaxW);
+  const centerSized = sizeGroup(centerLogos, innerW * 0.52);
+
+  // If centered logos are present, place them directly above the title centered
+  if (centerSized.length > 0) {
+    const maxCenterH = centerSized.reduce((acc, it) => Math.max(acc, it.h), 0);
+    const totalCenterW =
+      centerSized.reduce((acc, it) => acc + it.w, 0) +
+      Math.max(0, centerSized.length - 1) * gap;
+    let cx = margin + (innerW - totalCenterW) / 2;
+    centerSized.forEach(({ logo, w, h }) => {
+      try {
+        doc.addImage(
+          logo.dataUrl,
+          getImageFormat(logo.dataUrl),
+          cx,
+          y + (maxCenterH - h) / 2,
+          w,
+          h,
+          undefined,
+          'FAST'
+        );
+      } catch {
+        // Skip corrupt image gracefully
+      }
+      cx += w + gap;
+    });
+    y += maxCenterH + 3.5;
+  }
+
+  const leftGroupW =
+    leftSized.reduce((acc, it) => acc + it.w, 0) + Math.max(0, leftSized.length - 1) * gap;
+  const rightGroupW =
+    rightSized.reduce((acc, it) => acc + it.w, 0) + Math.max(0, rightSized.length - 1) * gap;
+  const badgeW = 24;
+  const badgeH = 11;
+  const badgeInTitleBand = cover.showVersionCode && rightLogos.length === 0;
+  const badgeOnLeft = badgeInTitleBand && leftLogos.length === 0 && rightLogos.length > 0;
+
+  let titleLeft = margin + (leftGroupW > 0 ? leftGroupW + 4 : 0);
+  let titleRight = pageW - margin - (rightGroupW > 0 ? rightGroupW + 4 : 0);
+  if (badgeInTitleBand) {
+    if (badgeOnLeft) titleLeft += badgeW + 4;
+    else titleRight -= badgeW + 4;
+  }
+  const titleWidth = Math.max(46, titleRight - titleLeft);
+  if (titleRight - titleLeft < 46) {
+    titleLeft = margin;
+    titleRight = pageW - margin;
+  }
+
   const titleStyle = typo.title;
+  const titleText = cover.title.trim() || 'Examen de matemáticas';
   const titleH = drawCoverTextBlock(
     doc,
-    cover.title.trim() || 'Examen de matemáticas',
+    titleText,
     titleStyle.font,
     titleStyle.sizePt,
     titleStyle.align,
     titleStyle.bold ? 'bold' : 'normal',
     false,
     [24, 24, 27],
-    titleBox.left,
-    titleBox.width,
+    titleLeft,
+    titleWidth,
     y,
+    1.12,
+    true
+  );
+
+  const maxLeftH = leftSized.reduce((acc, it) => Math.max(acc, it.h), 0);
+  const maxRightH = rightSized.reduce((acc, it) => Math.max(acc, it.h), 0);
+  const bandH = Math.max(titleH, maxLeftH, maxRightH, badgeInTitleBand ? badgeH : 0);
+
+  // Draw left logos vertically centered with the title
+  let lx = margin;
+  leftSized.forEach(({ logo, w, h }) => {
+    try {
+      doc.addImage(
+        logo.dataUrl,
+        getImageFormat(logo.dataUrl),
+        lx,
+        y + (bandH - h) / 2,
+        w,
+        h,
+        undefined,
+        'FAST'
+      );
+    } catch {
+      // Skip corrupt image gracefully
+    }
+    lx += w + gap;
+  });
+
+  // Draw right logos vertically centered with the title
+  let rx = pageW - margin - rightGroupW;
+  rightSized.forEach(({ logo, w, h }) => {
+    try {
+      doc.addImage(
+        logo.dataUrl,
+        getImageFormat(logo.dataUrl),
+        rx,
+        y + (bandH - h) / 2,
+        w,
+        h,
+        undefined,
+        'FAST'
+      );
+    } catch {
+      // Skip corrupt image gracefully
+    }
+    rx += w + gap;
+  });
+
+  // Draw version badge vertically centered with the title when no right logos occupy that spot
+  if (badgeInTitleBand) {
+    const bx = badgeOnLeft ? margin : pageW - margin - badgeW;
+    drawVersionBadgeAt(bx, y + (bandH - badgeH) / 2, badgeW, badgeH);
+  }
+
+  // Draw title vertically centered in the exact same band
+  drawCoverTextBlock(
+    doc,
+    titleText,
+    titleStyle.font,
+    titleStyle.sizePt,
+    titleStyle.align,
+    titleStyle.bold ? 'bold' : 'normal',
+    false,
+    [24, 24, 27],
+    titleLeft,
+    titleWidth,
+    y + (bandH - titleH) / 2,
     1.12
   );
-  y += titleH + 2.5;
+
+  y += bandH + 3;
 
   if (cover.subtitle.trim()) {
-    y = ensureReadableHeaderY(y);
-    const subBox = headerBoxFor(y);
     const subStyle = typo.subtitle;
     const subH = drawCoverTextBlock(
       doc,
@@ -487,8 +530,8 @@ function drawCoverPage(
       subStyle.bold ? 'bold' : 'normal',
       true,
       [82, 82, 91],
-      subBox.left,
-      subBox.width,
+      margin,
+      innerW,
       y,
       1.2
     );
@@ -496,8 +539,6 @@ function drawCoverPage(
   }
 
   if (cover.institution.trim()) {
-    y = ensureReadableHeaderY(y);
-    const box = headerBoxFor(y);
     const instStyle = typo.institution;
     const h = drawCoverTextBlock(
       doc,
@@ -508,8 +549,8 @@ function drawCoverPage(
       instStyle.bold ? 'bold' : 'normal',
       false,
       [82, 82, 91],
-      box.left,
-      box.width,
+      margin,
+      innerW,
       y,
       1.22
     );
@@ -517,8 +558,6 @@ function drawCoverPage(
   }
 
   for (const item of afterInstExtras) {
-    y = ensureReadableHeaderY(y);
-    const box = headerBoxFor(y);
     const h = drawCoverTextBlock(
       doc,
       item.text.trim(),
@@ -528,17 +567,13 @@ function drawCoverPage(
       item.style.bold ? 'bold' : 'normal',
       false,
       [63, 63, 70],
-      box.left,
-      box.width,
+      margin,
+      innerW,
       y,
       1.24
     );
     y += h + 2;
   }
-
-  // Clear any remaining logo/badge float height before full-width metadata grid
-  if (wrapZone && y < wrapZone.bottomY) y = wrapZone.bottomY;
-  if (badgeZone && y < badgeZone.bottomY) y = badgeZone.bottomY;
 
   y += 8;
 
@@ -546,12 +581,15 @@ function drawCoverPage(
   const metaItems: Array<[string, string]> = [];
   if (cover.author.trim()) metaItems.push(['Docente', cover.author.trim()]);
   if (cover.duration.trim()) metaItems.push(['Duración', cover.duration.trim()]);
-  const totalPoints = exam.questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0);
+  const totalPoints =
+    coverMeta?.totalPoints ??
+    exam.questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0);
+  const questionCount = coverMeta?.questionCount ?? exam.questions.length;
   metaItems.push([
     'Puntaje total',
     cover.totalScoreLabel.trim() || `${totalPoints} ${totalPoints === 1 ? 'pt' : 'pts'}`,
   ]);
-  metaItems.push(['Reactivos', String(exam.questions.length)]);
+  metaItems.push(['Reactivos', String(questionCount)]);
 
   const colW = innerW / 2;
   metaItems.forEach(([label, val], idx) => {
@@ -682,25 +720,27 @@ function drawBubbleSheetPage(
   exam: Exam,
   version: GeneratedExamVersion,
   pageW: number,
-  pageH: number
+  pageH: number,
+  filledKey = false
 ) {
-  const margin = 18;
+  const margin = BUBBLE_SHEET_CONTENT_MARGIN_MM;
   const innerW = pageW - margin * 2;
   const optionCount = exam.exportSettings.optionCount;
   const letters = OPTION_LETTERS.slice(0, optionCount);
 
   // OMR Corner alignment fiducials
-  const fid = 4.5;
+  const fm = BUBBLE_SHEET_FIDUCIAL_MARGIN_MM;
+  const fid = BUBBLE_SHEET_FIDUCIAL_SIZE_MM;
   doc.setFillColor(24, 24, 27);
-  doc.rect(10, 10, fid, fid, 'F');
-  doc.rect(pageW - 10 - fid, 10, fid, fid, 'F');
-  doc.rect(10, pageH - 10 - fid, fid, fid, 'F');
-  doc.rect(pageW - 10 - fid, pageH - 10 - fid, fid, fid, 'F');
+  doc.rect(fm, fm, fid, fid, 'F');
+  doc.rect(pageW - fm - fid, fm, fid, fid, 'F');
+  doc.rect(fm, pageH - fm - fid, fid, fid, 'F');
+  doc.rect(pageW - fm - fid, pageH - fm - fid, fid, fid, 'F');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(24, 24, 27);
-  doc.text('Hoja de respuestas', margin, 26);
+  doc.text(filledKey ? 'Hoja de respuestas — CLAVE' : 'Hoja de respuestas', margin, 26);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -715,7 +755,7 @@ function drawBubbleSheetPage(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(113, 113, 122);
-  doc.text('VERSIÓN', pageW - margin - 16, 22, { align: 'center' });
+  doc.text(filledKey ? 'CLAVE CORRECTA' : 'VERSIÓN', pageW - margin - 16, 22, { align: 'center' });
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.5);
   doc.setTextColor(24, 24, 27);
@@ -726,20 +766,36 @@ function drawBubbleSheetPage(
   doc.text(`ID: ${version.uniqueCode}`, pageW - margin - 16, 33.2, { align: 'center' });
 
   let y = 42;
-  doc.setDrawColor(212, 212, 216);
+  doc.setDrawColor(filledKey ? 29 : 212, filledKey ? 53 : 212, filledKey ? 87 : 216);
   doc.setLineWidth(0.3);
   doc.rect(margin, y, innerW, 20);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(82, 82, 91);
-  doc.text('Nombre:', margin + 4, y + 7.5);
-  doc.line(margin + 20, y + 8, pageW - margin - 52, y + 8);
-  doc.text('Matrícula:', pageW - margin - 48, y + 7.5);
-  doc.line(pageW - margin - 32, y + 8, pageW - margin - 4, y + 8);
-  doc.text('Grupo:', margin + 4, y + 15.5);
-  doc.line(margin + 17, y + 16, margin + 56, y + 16);
-  doc.text('Firma:', margin + 62, y + 15.5);
-  doc.line(margin + 74, y + 16, pageW - margin - 4, y + 16);
+  if (filledKey) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(29, 53, 87);
+    doc.text('CLAVE DE REFERENCIA PARA REVISIÓN AUTOMÁTICA', margin + 4, y + 8);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(82, 82, 91);
+    doc.text(
+      `Versión ${version.versionCode}  ·  ID: ${version.uniqueCode}  ·  Los alveolos rellenados corresponden a las respuestas correctas.`,
+      margin + 4,
+      y + 14.5,
+      { maxWidth: innerW - 8 }
+    );
+  } else {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(82, 82, 91);
+    doc.text('Nombre:', margin + 4, y + 7.5);
+    doc.line(margin + 20, y + 8, pageW - margin - 52, y + 8);
+    doc.text('Matrícula:', pageW - margin - 48, y + 7.5);
+    doc.line(pageW - margin - 32, y + 8, pageW - margin - 4, y + 8);
+    doc.text('Grupo:', margin + 4, y + 15.5);
+    doc.line(margin + 17, y + 16, margin + 56, y + 16);
+    doc.text('Firma:', margin + 62, y + 15.5);
+    doc.line(margin + 74, y + 16, pageW - margin - 4, y + 16);
+  }
   y += 28;
 
   doc.setFont('helvetica', 'bold');
@@ -768,22 +824,24 @@ function drawBubbleSheetPage(
   doc.text('Incompleto', margin + 100.5, y);
 
   y += 7;
+  let instructionLineCount = 0;
   if (exam.cover.answerSheetInstructions.trim()) {
     doc.setFont('times', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(82, 82, 91);
     const instrLines = doc.splitTextToSize(exam.cover.answerSheetInstructions.trim(), innerW);
+    instructionLineCount = instrLines.length;
     doc.text(instrLines, margin, y);
-    y += instrLines.length * 4.5 + 5;
   }
+  const gridRuleY = computeBubbleSheetGridHeaderYMm(instructionLineCount) - 9;
 
   doc.setDrawColor(24, 24, 27);
   doc.setLineWidth(0.35);
-  doc.line(margin, y, pageW - margin, y);
-  y += 9;
+  doc.line(margin, gridRuleY, pageW - margin, gridRuleY);
+  y = gridRuleY + 9;
 
   const totalQ = version.questions.length;
-  const headerH = 6.5;
+  const headerH = BUBBLE_SHEET_HEADER_H_MM;
   const availH = Math.max(40, pageH - y - 24 - headerH);
   const layout = computeBubbleSheetLayout(totalQ, optionCount, innerW, availH);
 
@@ -832,13 +890,25 @@ function drawBubbleSheetPage(
     } else {
       letters.forEach((letter, li) => {
         const bx = cx + layout.numOffset + li * layout.spacing;
-        doc.setDrawColor(63, 63, 70);
-        doc.setLineWidth(Math.min(0.3, Math.max(0.18, layout.bubbleR * 0.11)));
-        doc.circle(bx, ry, layout.bubbleR, 'S');
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(layout.letterFontPt);
-        doc.setTextColor(161, 161, 170);
-        doc.text(letter, bx, ry + layout.letterFontPt * 0.125, { align: 'center' });
+        const isCorrectFilled = filledKey && qItem?.correctLetter === letter;
+        if (isCorrectFilled) {
+          doc.setFillColor(24, 24, 27);
+          doc.setDrawColor(24, 24, 27);
+          doc.setLineWidth(Math.min(0.3, Math.max(0.18, layout.bubbleR * 0.11)));
+          doc.circle(bx, ry, layout.bubbleR, 'FD');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(layout.letterFontPt);
+          doc.setTextColor(255, 255, 255);
+          doc.text(letter, bx, ry + layout.letterFontPt * 0.125, { align: 'center' });
+        } else {
+          doc.setDrawColor(63, 63, 70);
+          doc.setLineWidth(Math.min(0.3, Math.max(0.18, layout.bubbleR * 0.11)));
+          doc.circle(bx, ry, layout.bubbleR, 'S');
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(layout.letterFontPt);
+          doc.setTextColor(161, 161, 170);
+          doc.text(letter, bx, ry + layout.letterFontPt * 0.125, { align: 'center' });
+        }
       });
     }
   }
@@ -846,11 +916,17 @@ function drawBubbleSheetPage(
   doc.setFont('courier', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(113, 113, 122);
-  doc.text(`ID: ${version.uniqueCode} · Versión ${version.versionCode} · Hoja de respuestas`, margin, pageH - 12);
+  doc.text(
+    filledKey
+      ? `ID: ${version.uniqueCode} · Versión ${version.versionCode} · Clave de referencia`
+      : `ID: ${version.uniqueCode} · Versión ${version.versionCode} · Hoja de respuestas`,
+    margin,
+    pageH - 12
+  );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(161, 161, 170);
-  doc.text('Página 2', pageW - margin, pageH - 12, { align: 'right' });
+  doc.text(filledKey ? 'Clave' : 'Página 2', pageW - margin, pageH - 12, { align: 'right' });
 }
 
 function drawQuestionsPages(
@@ -1018,7 +1094,7 @@ function drawQuestionsPages(
         doc.setFont('times', 'normal');
         doc.setFontSize(10.5);
         doc.setTextColor(24, 24, 27);
-        const optText = opt.label.replace(/−/g, '-');
+        const optText = sanitizePdfText(opt.label);
         doc.text(optText, ox + 6, oy, { maxWidth: optColW - 10 });
       });
       y += optionsRows * 6.5 + 3;
@@ -1069,6 +1145,87 @@ function buildSingleExamDoc(
 }
 
 /**
+ * Measures the exact number of wrapped lines for the answer-sheet instructions
+ * using the same jsPDF font & width rules as `drawBubbleSheetPage`, ensuring
+ * millimeter-exact bubble coordinates for offline OMR reading.
+ */
+export function measureBubbleSheetInstructionLines(
+  answerSheetInstructions: string,
+  paperSize: 'letter' | 'a4'
+): number {
+  const trimmed = answerSheetInstructions.trim();
+  if (!trimmed) return 0;
+  const format = paperSize === 'a4' ? 'a4' : 'letter';
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format });
+  const pageW = doc.internal.pageSize.getWidth();
+  const innerW = pageW - BUBBLE_SHEET_CONTENT_MARGIN_MM * 2;
+  doc.setFont('times', 'normal');
+  doc.setFontSize(9.5);
+  const lines = doc.splitTextToSize(trimmed, innerW);
+  return lines.length;
+}
+
+/**
+ * Generates raw PDF bytes for a single student exam version (Cover + Bubble Sheet + Questions).
+ * Used directly by both the real-PDF preview and the final PDF export for 100% parity.
+ */
+export async function buildSingleExamPdfBytes(
+  exam: Exam,
+  version: GeneratedExamVersion
+): Promise<Uint8Array> {
+  await ensureCoverFontsReady();
+  const logoDims = await measureLogoDimensions(exam.cover.logos ?? []);
+  const doc = buildSingleExamDoc(exam, version, logoDims);
+  return new Uint8Array(doc.output('arraybuffer'));
+}
+
+/**
+ * Generates raw PDF bytes for strictly Page 1 (Cover) using the exact same `drawCoverPage`
+ * pipeline as exported exams, so CoverEditor's live preview matches the final PDF exactly.
+ */
+export async function buildCoverPreviewPdfBytes(
+  cover: Exam['cover'],
+  previewCode: string,
+  questionCount: number,
+  totalPoints: number,
+  paperSize: 'letter' | 'a4' = 'letter'
+): Promise<Uint8Array> {
+  await ensureCoverFontsReady();
+  const logoDims = await measureLogoDimensions(cover.logos ?? []);
+  const format = paperSize === 'a4' ? 'a4' : 'letter';
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const virtualExam: Exam = {
+    id: 'cover_preview',
+    createdAt: '',
+    updatedAt: '',
+    cover,
+    questions: [],
+    exportSettings: {
+      versionCount: 1,
+      examsPerFolder: 1,
+      optionCount: 4,
+      paperSize,
+      seed: 'PREVW',
+      showOptionsOnExam: true,
+    },
+  };
+  const virtualVersion: GeneratedExamVersion = {
+    versionIndex: 0,
+    versionCode: 'V-01',
+    uniqueCode: previewCode || 'A7K3M',
+    seed: 'PREVW',
+    questions: [],
+  };
+  drawCoverPage(doc, virtualExam, virtualVersion, pageW, pageH, logoDims, {
+    questionCount,
+    totalPoints,
+  });
+  return new Uint8Array(doc.output('arraybuffer'));
+}
+
+/**
  * Exports STRICTLY ONE student exam inside a single PDF:
  * Page 1 = Cover Page
  * Page 2 = Bubble Answer Sheet (Alveolos)
@@ -1083,6 +1240,40 @@ export async function exportSingleStudentExamPdf(
   const logoDims = await measureLogoDimensions(exam.cover.logos ?? []);
   const doc = buildSingleExamDoc(exam, version, logoDims);
   const filename = `${safeFileSlug(exam.cover.title)}-${version.versionCode}.pdf`;
+  doc.save(filename);
+  return filename;
+}
+
+/**
+ * Builds the raw bytes of the standalone filled answer key bubble sheet (1 page)
+ * for one exact exam version. Uses the identical fiducial & bubble geometry as Page 2
+ * so Atenea's offline OMR reader can use it as the ground-truth reference key.
+ */
+export function buildFilledAnswerKeySheetPdfBytes(
+  exam: Exam,
+  version: GeneratedExamVersion
+): Uint8Array {
+  const format = exam.exportSettings.paperSize === 'a4' ? 'a4' : 'letter';
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  drawBubbleSheetPage(doc, exam, version, pageW, pageH, true);
+  return new Uint8Array(doc.output('arraybuffer'));
+}
+
+/**
+ * Downloads the standalone filled answer key bubble sheet PDF for a single exam version.
+ */
+export function exportFilledAnswerKeySheetPdf(
+  exam: Exam,
+  version: GeneratedExamVersion
+): string {
+  const format = exam.exportSettings.paperSize === 'a4' ? 'a4' : 'letter';
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  drawBubbleSheetPage(doc, exam, version, pageW, pageH, true);
+  const filename = `${safeFileSlug(exam.cover.title)}-${version.versionCode}-HOJA-CLAVE.pdf`;
   doc.save(filename);
   return filename;
 }
@@ -1302,16 +1493,16 @@ export function exportTeacherKeyPdf(exam: Exam, versions: GeneratedExamVersion[]
           maxWidth: innerW - 26,
         });
       } else {
-        const ansText = q.correctLabel.replace(/−/g, '-');
+        const ansText = sanitizePdfText(q.correctLabel);
         doc.text(`Respuesta: ${ansText}`, margin + 22, vy + 0.2, { maxWidth: innerW - 26 });
       }
 
       const metaLine: string[] = [];
-      const plainExpr = astToPlainText(q.resolvedExpression).replace(/−/g, '-');
+      const plainExpr = sanitizePdfText(astToPlainText(q.resolvedExpression));
       if (plainExpr) metaLine.push(plainExpr);
       if (q.evaluationStatus === 'manual') metaLine.push('(opción manual)');
       if (q.evaluationStatus === 'uncomputed') metaLine.push('(sin evaluación automática)');
-      if (q.teacherNote.trim()) metaLine.push(`Nota: ${q.teacherNote.trim()}`);
+      if (q.teacherNote.trim()) metaLine.push(`Nota: ${sanitizePdfText(q.teacherNote.trim())}`);
 
       if (metaLine.length > 0) {
         vy += 5;

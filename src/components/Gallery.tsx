@@ -315,7 +315,7 @@ export function Gallery({
             </button>
           </nav>
 
-          {activeSection === 'templates' ? (
+          {activeSection === 'templates' && (
             <button
               type="button"
               onClick={() => setNewTemplateModalOpen(true)}
@@ -323,15 +323,6 @@ export function Gallery({
             >
               <Plus className="w-4 h-4" />
               <span>Nueva plantilla</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onCreateExam}
-              className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#1D3557] text-white text-xs sm:text-sm font-medium hover:bg-[#142640] transition-colors whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo examen</span>
             </button>
           )}
         </div>

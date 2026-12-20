@@ -13,7 +13,13 @@ function maxExpressionDepthHeightMm(nodes: MathNode[]): number {
       case 'fraction':
         h = Math.max(h, 15 + Math.max(0, maxExpressionDepthHeightMm(n.num) - 9) * 0.7 + Math.max(0, maxExpressionDepthHeightMm(n.den) - 9) * 0.7);
         break;
-      case 'integral':
+      case 'integral': {
+        const bodyH = maxExpressionDepthHeightMm(n.integrand);
+        const upperH = n.definite ? maxExpressionDepthHeightMm(n.upper) * 0.65 : 0;
+        const lowerH = n.definite ? maxExpressionDepthHeightMm(n.lower) * 0.65 : 0;
+        h = Math.max(h, Math.max(19, bodyH + 4, upperH + lowerH + 10));
+        break;
+      }
       case 'sum':
       case 'product':
         h = Math.max(h, 20);
