@@ -291,7 +291,17 @@ export function Gallery({
             </span>
           </div>
 
-          <nav className="flex items-center gap-4 sm:gap-6 text-sm text-[#52525B]">
+          <nav className="flex items-center gap-3.5 sm:gap-6 text-xs sm:text-sm text-[#52525B]">
+            <button
+              type="button"
+              onClick={onCreateExam}
+              aria-label="Nuevo examen"
+              className="flex items-center gap-1.5 hover:text-[#18181B] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Nuevo examen</span>
+              <span className="sm:hidden">Nuevo</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -319,7 +329,7 @@ export function Gallery({
             <button
               type="button"
               onClick={() => setNewTemplateModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#1D3557] text-white text-xs sm:text-sm font-medium hover:bg-[#142640] transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 bg-[#1D3557] text-white text-sm font-medium hover:bg-[#142640] transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Nueva plantilla</span>
@@ -528,6 +538,15 @@ export function Gallery({
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setNewTemplateModalOpen(true)}
+                className="sm:hidden inline-flex items-center gap-1.5 px-3 py-2 bg-[#1D3557] text-white text-xs font-medium hover:bg-[#142640] transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Nueva plantilla</span>
+              </button>
             </div>
 
             {/* User-saved templates */}
