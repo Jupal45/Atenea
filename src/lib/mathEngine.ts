@@ -92,15 +92,23 @@ function divR(a: Rational, b: Rational): Rational | null {
 function approximateRational(val: number, maxDen = 36, tol = 1e-6): Rational | null {
   if (!Number.isFinite(val)) return null;
   const rounded = Math.round(val);
-  if (Math.abs(val - rounded) < tol) return { n: rounded, d: 1 };
+  if (rounded === 0) {
+    if (Math.abs(val) < 1e-12) return { n: 0, d: 1 };
+    if (Math.abs(val) < tol) return null;
+  } else if (Math.abs(val - rounded) < tol) {
+    return makeRational(rounded, 1);
+  }
   let best: Rational | null = null;
   let bestErr = tol;
   for (let d = 2; d <= maxDen; d += 1) {
     const n = Math.round(val * d);
     const err = Math.abs(val - n / d);
     if (err < bestErr) {
-      bestErr = err;
-      best = makeRational(n, d);
+      const cand = makeRational(n, d);
+      if (cand) {
+        bestErr = err;
+        best = cand;
+      }
     }
   }
   return best;
@@ -469,11 +477,12 @@ function evaluateNodeRational(n: MathNode, env: Record<string, number>): Rationa
     case 'power': {
       const b = evalRationalExact(n.base, env);
       const e = evalRationalExact(n.exp, env);
-      if (!b || !e || e.d !== 1 || Math.abs(e.n) > 10) return null;
+      if (!b || !e || e.d !== 1 || Math.abs(e.n) > 20) return null;
       if (e.n === 0) return { n: 1, d: 1 };
       const exp = Math.abs(e.n);
       const num = Math.pow(b.n, exp);
       const den = Math.pow(b.d, exp);
+      if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den)) return null;
       return e.n > 0 ? makeRational(num, den) : makeRational(den, num);
     }
     case 'sqrt': {
@@ -1371,7 +1380,15 @@ export function evaluateExpression(nodes: MathNode[]): EvalResult | null {
 /* -------------------------------------------------------------------------- */
 
 function formatFloat(val: number): string {
-  const fixed = Math.abs(val) >= 100 ? val.toFixed(1) : val.toFixed(2);
+  if (Object.is(val, -0) || val === 0) return '0';
+  const abs = Math.abs(val);
+  if (abs >= 1e12 || abs < 1e-4) {
+    return val.toExponential(2).replace(/\.?0+(e)/i, '$1');
+  }
+  if (abs < 0.01) {
+    return val.toFixed(6).replace(/\.?0+$/, '');
+  }
+  const fixed = abs >= 100 ? val.toFixed(1) : val.toFixed(2);
   return fixed.replace(/\.00$/, '').replace(/\.0$/, '');
 }
 
@@ -1409,6 +1426,7 @@ function buildNumericDistractors(
       for (const off of offsets) addCandidate(makeRational(r.n + off, 1));
       if (r.n !== 0) addCandidate(makeRational(-r.n, 1));
       addCandidate(makeRational(r.n * 2, 1));
+      addCandidate(makeRational(Math.round(r.n * 0.5), 1));
     } else {
       // Fraction distractors: +/-1 numerator, +/-1 denominator, inverted, negated
       addCandidate(makeRational(r.n + 1, r.d));
@@ -1416,6 +1434,7 @@ function buildNumericDistractors(
       addCandidate(makeRational(r.n, r.d + 1));
       if (r.d > 2) addCandidate(makeRational(r.n, r.d - 1));
       addCandidate(makeRational(r.n + 2, r.d));
+      addCandidate(makeRational(r.n - 2, r.d));
       addCandidate(makeRational(r.n + 1, r.d + 1));
       if (r.n !== 0) {
         addCandidate(makeRational(r.d, r.n));
@@ -1426,27 +1445,54 @@ function buildNumericDistractors(
 
     const picked = shuffleWithRng(Array.from(candidates), rng).slice(0, needed);
     let bump = 1;
-    while (picked.length < needed) {
-      const extra = formatRational(makeRational(r.n + bump * 3, r.d)!);
-      if (extra !== correctLabel && !picked.includes(extra)) picked.push(extra);
+    while (picked.length < needed && bump <= 100) {
+      const probes: Array<Rational | null> = [
+        makeRational(r.n + bump * 3, r.d),
+        makeRational(r.n - bump * 3, r.d),
+        makeRational(r.n, r.d + bump),
+        r.d > bump + 1 ? makeRational(r.n, r.d - bump) : null,
+      ];
+      for (const cand of probes) {
+        if (picked.length >= needed) break;
+        if (!cand) continue;
+        const extra = formatRational(cand);
+        if (extra !== correctLabel && !picked.includes(extra)) picked.push(extra);
+      }
       bump += 1;
+    }
+    let floatIdx = 1;
+    while (picked.length < needed && floatIdx <= 40) {
+      const baseVal = r.n / r.d;
+      const alt =
+        baseVal === 0
+          ? formatFloat(floatIdx)
+          : formatFloat(baseVal * (1 + floatIdx * 0.1 * (floatIdx % 2 === 0 ? 1 : -1)));
+      if (alt !== correctLabel && !picked.includes(alt)) picked.push(alt);
+      floatIdx += 1;
     }
     return { correctLabel, distractors: picked };
   }
 
-  // Float distractors
+  // Float distractors (use proportional + additive deltas so huge/tiny values stay distinct)
   const v = result.value;
   const correctLabel = formatFloat(v);
   const candidates = new Set<string>();
-  const deltas = [0.25, -0.25, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, v * 0.1, -v * 0.1];
-  for (const d of deltas) {
-    const lbl = formatFloat(v + d);
+  const relDeltas =
+    v === 0
+      ? []
+      : [v * 0.05, -v * 0.05, v * 0.1, -v * 0.1, v * 0.2, -v * 0.2, v * 0.5, -v * 0.5];
+  const absDeltas = [0.25, -0.25, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2];
+  for (const d of [...relDeltas, ...absDeltas]) {
+    const next = v + d;
+    if (!Number.isFinite(next)) continue;
+    const lbl = formatFloat(next);
     if (lbl !== correctLabel) candidates.add(lbl);
   }
   const picked = shuffleWithRng(Array.from(candidates), rng).slice(0, needed);
   let k = 1;
-  while (picked.length < needed) {
-    const extra = formatFloat(v + k * 0.75);
+  while (picked.length < needed && k <= 100) {
+    const step = v === 0 ? k * 0.75 : v * (1 + k * 0.15 * (k % 2 === 0 ? 1 : -1));
+    const extra = Number.isFinite(step) ? formatFloat(step) : String(k);
     if (extra !== correctLabel && !picked.includes(extra)) picked.push(extra);
     k += 1;
   }

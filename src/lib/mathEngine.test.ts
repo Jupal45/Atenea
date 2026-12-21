@@ -669,3 +669,114 @@ test('pdfMath integral layout scales height for tall integrands and renders with
   assert.ok(Math.abs(wDrawn - bTall.width) < 0.01);
 });
 
+test('extreme, negative, tiny, and parametric fraction powers generate valid options without null.d crash', () => {
+  const makeFracPowerQ = (num: MathNode[], den: MathNode[], exp: MathNode[]) => {
+    const q = createBlankQuestion();
+    q.statement = 'Calcula la potencia de fracción:';
+    q.answerMode = 'auto';
+    q.expression = [
+      {
+        id: 'pow',
+        type: 'power',
+        base: [{ id: 'frac', type: 'fraction', num, den }],
+        exp,
+      },
+    ];
+    return q;
+  };
+
+  // Regression cases that previously triggered approximateRational(>1e12) + makeRational(...)! => null.d:
+  const cases = [
+    // (12/2)^16 = 6^16 > 1e12
+    makeFracPowerQ(
+      [{ id: 'n1', type: 'number', value: '12' }],
+      [{ id: 'd1', type: 'number', value: '2' }],
+      [{ id: 'e1', type: 'number', value: '16' }]
+    ),
+    // (17/1)^10 > 1e12
+    makeFracPowerQ(
+      [{ id: 'n2', type: 'number', value: '17' }],
+      [{ id: 'd2', type: 'number', value: '1' }],
+      [{ id: 'e2', type: 'number', value: '10' }]
+    ),
+    // (1/2)^(-40) = 2^40 > 1e12
+    makeFracPowerQ(
+      [{ id: 'n3', type: 'number', value: '1' }],
+      [{ id: 'd3', type: 'number', value: '2' }],
+      [{ id: 'e3', type: 'number', value: '-40' }]
+    ),
+    // (100/1)^6 = exactly 1e12 boundary with 5 options
+    makeFracPowerQ(
+      [{ id: 'n4', type: 'number', value: '100' }],
+      [{ id: 'd4', type: 'number', value: '1' }],
+      [{ id: 'e4', type: 'number', value: '6' }]
+    ),
+    // (10/9)^12 -> 1e12 / 9^12 boundary
+    makeFracPowerQ(
+      [{ id: 'n5', type: 'number', value: '10' }],
+      [{ id: 'd5', type: 'number', value: '9' }],
+      [{ id: 'e5', type: 'number', value: '12' }]
+    ),
+    // Tiny fraction power (1/5)^10 ≈ 1.024e-7 (must not collapse to 0)
+    makeFracPowerQ(
+      [{ id: 'n6', type: 'number', value: '1' }],
+      [{ id: 'd6', type: 'number', value: '5' }],
+      [{ id: 'e6', type: 'number', value: '10' }]
+    ),
+    // Exact negative exponent (2/3)^(-4) = 81/16
+    makeFracPowerQ(
+      [{ id: 'n7', type: 'number', value: '2' }],
+      [{ id: 'd7', type: 'number', value: '3' }],
+      [{ id: 'e7', type: 'number', value: '-4' }]
+    ),
+  ];
+
+  const rng = createSeededRng('FRAC_POWERS');
+  for (const q of cases) {
+    for (const optCount of [4, 5] as const) {
+      const gen = generateSingleQuestion(q, 1, optCount, rng);
+      assert.equal(gen.evaluationStatus, 'exact');
+      assert.equal(gen.options.length, optCount);
+      assert.equal(gen.options.filter((o) => o.isCorrect).length, 1);
+      assert.equal(new Set(gen.options.map((o) => o.label)).size, optCount);
+    }
+  }
+
+  // Exact check on (2/3)^(-4) = 81/16
+  const exactNeg = evaluateExpression(cases[6].expression);
+  assert.ok(exactNeg && exactNeg.kind === 'rational');
+  assert.equal(exactNeg.value.n, 81);
+  assert.equal(exactNeg.value.d, 16);
+
+  // Tiny check: (1/5)^10 stays rational 1/9765625 (exact!) and (1/5)^15 stays non-zero
+  const exactTiny = evaluateExpression(cases[5].expression);
+  assert.ok(exactTiny && exactTiny.kind === 'rational');
+  assert.equal(exactTiny.value.n, 1);
+  assert.equal(exactTiny.value.d, 9765625);
+
+  const veryTinyQ = makeFracPowerQ(
+    [{ id: 'nt', type: 'number', value: '2' }],
+    [{ id: 'dt', type: 'number', value: '5' }],
+    [{ id: 'et', type: 'number', value: '21' }]
+  );
+  const veryTinyGen = generateSingleQuestion(veryTinyQ, 1, 5, rng);
+  assert.equal(veryTinyGen.evaluationStatus, 'exact');
+  assert.notEqual(veryTinyGen.correctLabel, '0');
+  assert.equal(new Set(veryTinyGen.options.map((o) => o.label)).size, 5);
+
+  // Parametric (A/B)^C across wide random ranges (2..18)^(2..18)
+  const paramQ = makeFracPowerQ(
+    [createSlotNode('A', { min: 2, max: 18, allowZero: false })],
+    [createSlotNode('B', { min: 2, max: 18, allowZero: false })],
+    [createSlotNode('C', { min: 2, max: 18, allowZero: false })]
+  );
+  for (let i = 0; i < 40; i += 1) {
+    const gen = generateSingleQuestion(paramQ, 1, 5, rng);
+    assert.equal(gen.evaluationStatus, 'exact');
+    assert.equal(gen.options.length, 5);
+    assert.equal(gen.options.filter((o) => o.isCorrect).length, 1);
+    assert.equal(new Set(gen.options.map((o) => o.label)).size, 5);
+  }
+});
+
+
