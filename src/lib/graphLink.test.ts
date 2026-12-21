@@ -45,6 +45,19 @@ test('substituteSlotsInGraphExpression wraps negative numbers and preserves math
     substituteSlotsInGraphExpression('A + x + e', { A: 5, E: 9 }),
     '5 + x + e'
   );
+  // Handles repeated and adjacent tokens without regex lookbehind
+  assert.equal(
+    substituteSlotsInGraphExpression('A*A + A*B', { A: -2, B: 3 }),
+    '(-2)*(-2) + (-2)*3'
+  );
+  assert.equal(
+    substituteSlotsInGraphLabel('L₁: y = L*x + A', { L: 4, A: 2 }),
+    'L₁: y = 4x + 2'
+  );
+  assert.equal(isGraphLinkedToSlots({
+    curves: [{ id: 'c1', expression: 'x^2', label: 'L₁', style: 'solid', color: 'black' }],
+    xMin: -5, xMax: 5, yMin: -5, yMax: 5, xStep: 1, yStep: 1, size: 'md', align: 'center',
+  }, ['L']), false);
 });
 
 test('substituteSlotsInGraphLabel replaces placeholders and cleans formatting', () => {

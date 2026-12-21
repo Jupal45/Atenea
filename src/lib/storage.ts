@@ -86,8 +86,52 @@ export function createBlankExam(): Exam {
 }
 
 /**
+ * Normalizes a single Question record so legacy/partial localStorage data never
+ * crashes the editor or preview renderer.
+ */
+export function normalizeQuestion(raw: unknown): Question {
+  const q = (raw && typeof raw === 'object' ? raw : {}) as Partial<Question>;
+  const defaults = createBlankQuestion();
+  const manualOptions = Array.isArray(q.manualOptions) && q.manualOptions.length > 0
+    ? q.manualOptions.map((o, idx) => ({
+        letter: (o?.letter ?? defaults.manualOptions[idx]?.letter ?? 'A') as Question['manualCorrect'],
+        text: typeof o?.text === 'string' ? o.text : '',
+      }))
+    : defaults.manualOptions;
+  const answerMode =
+    q.answerMode === 'manual' || q.answerMode === 'open' || q.answerMode === 'auto'
+      ? q.answerMode
+      : 'auto';
+  const manualCorrect =
+    q.manualCorrect === 'A' ||
+    q.manualCorrect === 'B' ||
+    q.manualCorrect === 'C' ||
+    q.manualCorrect === 'D' ||
+    q.manualCorrect === 'E'
+      ? q.manualCorrect
+      : 'A';
+  return {
+    ...q,
+    id: typeof q.id === 'string' && q.id.trim() ? q.id : defaults.id,
+    statement: typeof q.statement === 'string' ? q.statement : '',
+    expression: Array.isArray(q.expression) ? q.expression : [],
+    points: typeof q.points === 'number' && Number.isFinite(q.points) ? q.points : 1,
+    workSpaceLines:
+      typeof q.workSpaceLines === 'number' && Number.isFinite(q.workSpaceLines)
+        ? Math.max(0, Math.min(12, Math.round(q.workSpaceLines)))
+        : 2,
+    answerMode,
+    manualOptions,
+    manualCorrect,
+    teacherNote: typeof q.teacherNote === 'string' ? q.teacherNote : '',
+    figure: normalizeQuestionFigure(q.figure) ?? undefined,
+    graph: normalizeQuestionGraph(q.graph) ?? undefined,
+  };
+}
+
+/**
  * Normalizes a single Exam record, migrating legacy single-logo fields,
- * default cover typography, and folder sizing seamlessly.
+ * default cover typography, questions, and folder sizing seamlessly.
  */
 export function normalizeExam(exam: Exam): Exam {
   const legacyLogo = exam.cover?.logoDataUrl;
@@ -117,17 +161,7 @@ export function normalizeExam(exam: Exam): Exam {
       typography: mergeCoverTypography(exam.cover?.typography),
       extraTexts: normalizeCoverExtraTexts(exam.cover?.extraTexts),
     },
-    questions: Array.isArray(exam.questions)
-      ? exam.questions.map((q) => {
-          const normalizedFig = normalizeQuestionFigure(q.figure);
-          const normalizedGraph = normalizeQuestionGraph(q.graph);
-          return {
-            ...q,
-            figure: normalizedFig ?? undefined,
-            graph: normalizedGraph ?? undefined,
-          };
-        })
-      : [],
+    questions: Array.isArray(exam.questions) ? exam.questions.map(normalizeQuestion) : [],
     exportSettings: { ...exam.exportSettings, versionCount, examsPerFolder },
   };
 }

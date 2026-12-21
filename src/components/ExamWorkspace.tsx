@@ -9,6 +9,7 @@ import { ExamPreview } from './ExamPreview';
 import { ExportPanel } from './ExportPanel';
 import { ReviewPanel } from './ReviewPanel';
 import { SaveTemplateModal } from './SaveTemplateModal';
+import { ErrorBoundary } from './ErrorBoundary';
 
 interface ExamWorkspaceProps {
   exam: Exam;
@@ -116,70 +117,76 @@ export function ExamWorkspace({
       </header>
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
-        {activeTab === 'cover' && (
-          <div className="space-y-4">
-            {coverNotice && (
-              <p
-                role="status"
-                className="text-xs font-medium text-[#1D3557] bg-white border border-[#1D3557]/25 px-3.5 py-2.5"
-              >
-                {coverNotice}
-              </p>
-            )}
-            <CoverEditor
-              cover={exam.cover}
-              questionCount={exam.questions.length}
-              totalPoints={totalPoints}
-              previewCode={previewCode}
-              paperSize={exam.exportSettings.paperSize}
-              availableCoverTemplates={availableCoverTemplates}
-              onApplyCoverTemplate={
-                availableCoverTemplates
-                  ? (template) => {
-                      const next = applyCoverTemplateToExam(exam, template);
-                      onUpdate(next);
-                      setCoverNotice(`Carátula «${template.name}» aplicada. Tus preguntas se conservaron.`);
-                      setTimeout(() => setCoverNotice(''), 3500);
-                    }
-                  : undefined
-              }
-              onSaveCoverTemplate={onSaveTemplate ? () => setSaveCoverOpen(true) : undefined}
-              onChange={(cover) => patchExam({ cover })}
+        <ErrorBoundary
+          resetKey={`${exam.id}:${activeTab}`}
+          onBack={onBackToGallery}
+          description="No se pudo mostrar esta pestaña del examen. Tus datos siguen guardados en este navegador."
+        >
+          {activeTab === 'cover' && (
+            <div className="space-y-4">
+              {coverNotice && (
+                <p
+                  role="status"
+                  className="text-xs font-medium text-[#1D3557] bg-white border border-[#1D3557]/25 px-3.5 py-2.5"
+                >
+                  {coverNotice}
+                </p>
+              )}
+              <CoverEditor
+                cover={exam.cover}
+                questionCount={exam.questions.length}
+                totalPoints={totalPoints}
+                previewCode={previewCode}
+                paperSize={exam.exportSettings.paperSize}
+                availableCoverTemplates={availableCoverTemplates}
+                onApplyCoverTemplate={
+                  availableCoverTemplates
+                    ? (template) => {
+                        const next = applyCoverTemplateToExam(exam, template);
+                        onUpdate(next);
+                        setCoverNotice(`Carátula «${template.name}» aplicada. Tus preguntas se conservaron.`);
+                        setTimeout(() => setCoverNotice(''), 3500);
+                      }
+                    : undefined
+                }
+                onSaveCoverTemplate={onSaveTemplate ? () => setSaveCoverOpen(true) : undefined}
+                onChange={(cover) => patchExam({ cover })}
+              />
+            </div>
+          )}
+
+          {activeTab === 'questions' && (
+            <QuestionEditor
+              questions={exam.questions}
+              optionCount={exam.exportSettings.optionCount}
+              onChange={(questions) => patchExam({ questions })}
             />
-          </div>
-        )}
+          )}
 
-        {activeTab === 'questions' && (
-          <QuestionEditor
-            questions={exam.questions}
-            optionCount={exam.exportSettings.optionCount}
-            onChange={(questions) => patchExam({ questions })}
-          />
-        )}
+          {activeTab === 'preview' && (
+            <ExamPreview
+              exam={exam}
+              onUpdateSeed={(seed) =>
+                patchExam({
+                  exportSettings: { ...exam.exportSettings, seed },
+                })
+              }
+            />
+          )}
 
-        {activeTab === 'preview' && (
-          <ExamPreview
-            exam={exam}
-            onUpdateSeed={(seed) =>
-              patchExam({
-                exportSettings: { ...exam.exportSettings, seed },
-              })
-            }
-          />
-        )}
+          {activeTab === 'export' && (
+            <ExportPanel
+              exam={exam}
+              onUpdateSettings={(patch) =>
+                patchExam({
+                  exportSettings: { ...exam.exportSettings, ...patch },
+                })
+              }
+            />
+          )}
 
-        {activeTab === 'export' && (
-          <ExportPanel
-            exam={exam}
-            onUpdateSettings={(patch) =>
-              patchExam({
-                exportSettings: { ...exam.exportSettings, ...patch },
-              })
-            }
-          />
-        )}
-
-        {activeTab === 'review' && <ReviewPanel exam={exam} />}
+          {activeTab === 'review' && <ReviewPanel exam={exam} />}
+        </ErrorBoundary>
       </main>
 
       {onSaveTemplate && (

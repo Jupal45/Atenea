@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBlankCover, createBlankExam, createBlankQuestion, normalizeExam } from './storage';
+import { createBlankCover, createBlankExam, createBlankQuestion, normalizeExam, normalizeQuestion } from './storage';
+import { APP_VERSION } from './appVersion';
 import { createFractionNode } from './mathAst';
 import { generateExamVersions } from './mathEngine';
 import {
@@ -193,4 +194,15 @@ test('cover extraTexts default cleanly, migrate legacy exams, and deep-clone thr
   const target = createBlankExam();
   const applied = applyCoverTemplateToExam(target, tpl);
   assert.equal(applied.cover.extraTexts?.[0].text, 'Sin calculadora');
+});
+
+test('normalizeQuestion repairs legacy partial questions and APP_VERSION uses semver', () => {
+  const repaired = normalizeQuestion({ id: 'legacy_1' });
+  assert.equal(repaired.id, 'legacy_1');
+  assert.equal(repaired.statement, '');
+  assert.deepEqual(repaired.expression, []);
+  assert.equal(repaired.answerMode, 'auto');
+  assert.equal(repaired.manualOptions.length, 5);
+  assert.equal(repaired.teacherNote, '');
+  assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
 });

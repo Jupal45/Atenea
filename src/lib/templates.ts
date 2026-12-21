@@ -19,7 +19,7 @@ import {
 } from './coverStyle';
 import { createDefaultQuestionFigure } from './geometryCatalog';
 import { deriveGraphSyncFromExpression } from './graphLink';
-import { createBlankCover, createBlankExam, createBlankQuestion } from './storage';
+import { createBlankCover, createBlankExam, createBlankQuestion, normalizeQuestion } from './storage';
 import {
   createDerivativeNode,
   createFractionNode,
@@ -76,7 +76,7 @@ export function normalizeTemplate(raw: Template): Template {
       createdAt: raw.createdAt || now,
       updatedAt: raw.updatedAt || now,
       cover,
-      questions: Array.isArray(raw.questions) ? deepClone(raw.questions) : [],
+      questions: Array.isArray(raw.questions) ? deepClone(raw.questions).map(normalizeQuestion) : [],
       exportSettings: {
         versionCount,
         examsPerFolder,

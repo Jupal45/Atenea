@@ -168,6 +168,72 @@ export function astToGraphExpression(nodes: MathNode[], independentVar = 'x'): s
   return parts.join('').replace(/\s+/g, ' ').trim();
 }
 
+const PREV_BOUNDARY_CHAR = /[A-Za-z0-9_]/;
+const NEXT_BOUNDARY_CHAR_SUB = /[A-Za-z0-9_₁₂₃₄₀]/;
+const NEXT_BOUNDARY_CHAR = /[A-Za-z0-9_]/;
+
+/**
+ * Replaces standalone identifier tokens without using regex lookbehind (`(?<!...)`),
+ * ensuring full compatibility with Safari < 16.4 and older WebViews.
+ */
+function replaceBoundaryTokens(
+  raw: string,
+  tokens: string[],
+  replacer: (token: string) => string,
+  allowSubscriptAfter = true
+): string {
+  if (!raw || tokens.length === 0) return raw;
+  const sorted = [...tokens].sort((a, b) => b.length - a.length);
+  const nextCharRe = allowSubscriptAfter ? NEXT_BOUNDARY_CHAR_SUB : NEXT_BOUNDARY_CHAR;
+  let out = '';
+  let i = 0;
+
+  while (i < raw.length) {
+    const prevOk = i === 0 || !PREV_BOUNDARY_CHAR.test(raw[i - 1]);
+    if (prevOk) {
+      let matched: string | null = null;
+      for (const tok of sorted) {
+        if (tok && raw.startsWith(tok, i)) {
+          const endIdx = i + tok.length;
+          const nextOk = endIdx >= raw.length || !nextCharRe.test(raw[endIdx]);
+          if (nextOk) {
+            matched = tok;
+            break;
+          }
+        }
+      }
+      if (matched) {
+        out += replacer(matched);
+        i += matched.length;
+        continue;
+      }
+    }
+    out += raw[i];
+    i += 1;
+  }
+
+  return out;
+}
+
+function hasBoundaryToken(raw: string, tokens: string[], allowSubscriptAfter = true): boolean {
+  if (!raw || tokens.length === 0) return false;
+  const sorted = [...tokens].sort((a, b) => b.length - a.length);
+  const nextCharRe = allowSubscriptAfter ? NEXT_BOUNDARY_CHAR_SUB : NEXT_BOUNDARY_CHAR;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const prevOk = i === 0 || !PREV_BOUNDARY_CHAR.test(raw[i - 1]);
+    if (!prevOk) continue;
+    for (const tok of sorted) {
+      if (tok && raw.startsWith(tok, i)) {
+        const endIdx = i + tok.length;
+        const nextOk = endIdx >= raw.length || !nextCharRe.test(raw[endIdx]);
+        if (nextOk) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Safely substitutes uppercase slot labels (A, B, C, ...) inside a graph expression string.
  * Wraps negative numbers in parentheses so e.g. A^2 with A = -3 evaluates to 9.
@@ -177,12 +243,9 @@ export function substituteSlotsInGraphExpression(
   raw: string,
   slotLabelMap: Record<string, number>
 ): string {
-  const keys = Object.keys(slotLabelMap).sort((a, b) => b.length - a.length);
+  const keys = Object.keys(slotLabelMap);
   if (keys.length === 0) return raw;
-  const escaped = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  // Avoid matching tokens attached to another letter or subscript digit (like L1 or Ax-style custom identifiers)
-  const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_₁₂₃₄₀])`, 'g');
-  return raw.replace(regex, (match) => {
+  return replaceBoundaryTokens(raw, keys, (match) => {
     const val = slotLabelMap[match];
     if (val === undefined || !Number.isFinite(val)) return match;
     return val < 0 ? `(${fmtVal(val)})` : fmtVal(val);
@@ -207,9 +270,7 @@ export function substituteSlotsInGraphLabel(
     out = out.replace(new RegExp(`\\{${k}\\}`, 'g'), str);
   }
   if (keys.length > 0) {
-    const escaped = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_₁₂₃₄₀])`, 'g');
-    out = out.replace(regex, (match) => {
+    out = replaceBoundaryTokens(out, keys, (match) => {
       const val = slotLabelMap[match];
       if (val === undefined || !Number.isFinite(val)) return match;
       return fmtVal(val);
@@ -350,11 +411,7 @@ function solveLinearEqForY(eqNodes: MathNode[]): string | null {
 function buildTemplateLabel(rawExpr: string, varLabels: string[]): string {
   let out = rawExpr;
   if (varLabels.length > 0) {
-    const escaped = [...varLabels]
-      .sort((a, b) => b.length - a.length)
-      .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_])`, 'g');
-    out = out.replace(regex, '{$1}');
+    out = replaceBoundaryTokens(out, varLabels, (match) => `{${match}}`, false);
   }
   return out
     .replace(/\*\s*x/g, 'x')
@@ -856,7 +913,9 @@ export function isGraphLinkedToSlots(
   if (graph.shadedArea?.aSlot || graph.shadedArea?.bSlot) return true;
   if (graph.tangentLine?.x0Slot) return true;
   if (graph.points?.some((pt) => pt.xSlot || pt.ySlot)) return true;
-  const escaped = availableLabels.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_₁₂₃₄₀])`);
-  return graph.curves.some((c) => regex.test(c.expression) || (c.label ? regex.test(c.label) : false));
+  return graph.curves.some(
+    (c) =>
+      hasBoundaryToken(c.expression, availableLabels) ||
+      (c.label ? hasBoundaryToken(c.label, availableLabels) : false)
+  );
 }

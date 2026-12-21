@@ -3,6 +3,7 @@ import { Eye, EyeOff, Upload, UserPlus } from 'lucide-react';
 import type { AuthRecord } from '../types/exam';
 import { createOrUpdatePassword, verifyPassword } from '../lib/crypto';
 import { parseAndValidateBackup, type ProfileBackup } from '../lib/backup';
+import { APP_VERSION } from '../lib/appVersion';
 import { ConfirmModal } from './ConfirmModal';
 
 interface AuthGateProps {
@@ -248,7 +249,15 @@ export function AuthGate({
       </section>
 
       <footer className="max-w-5xl w-full mx-auto flex items-center justify-between text-xs text-[#71717A]">
-        <span>Atenea</span>
+        <div className="flex items-center gap-2.5">
+          <span>Atenea</span>
+          <span
+            data-app-version={APP_VERSION}
+            className="font-mono tabular-nums text-[11px] text-[#A1A1AA]"
+          >
+            v{APP_VERSION}
+          </span>
+        </div>
         <span>Almacenamiento local privado</span>
       </footer>
 
