@@ -1,18 +1,28 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Box, Copy, OctagonAlert, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Box, Copy, Link2, OctagonAlert, Plus, Trash2, TrendingUp } from 'lucide-react';
 import type { GeometryFigureId, OptionLetter, Question } from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
 import { DEFAULT_STOP_MESSAGE } from '../lib/coverStyle';
 import { createDefaultQuestionFigure, getFigureDef } from '../lib/geometryCatalog';
+import {
+  buildSlotLabelMap,
+  deriveGraphSyncFromExpression,
+  describeExpressionGraphLink,
+  getAvailableSlotLabels,
+  isGraphLinkedToSlots,
+} from '../lib/graphLink';
 import { createBlankQuestion } from '../lib/storage';
 import { astToPlainText, collectSlots } from '../lib/mathAst';
 import { generateSingleQuestion, isExpressionEvaluatable, isQuestionEvaluatable } from '../lib/mathEngine';
 import { createSeededRng } from '../lib/prng';
 import { GeometryFigureSvg } from './GeometryFigureSvg';
 import { GeometryGalleryModal } from './GeometryGalleryModal';
+import { GraphGalleryModal } from './GraphGalleryModal';
 import { MathComposer } from './MathComposer';
 import { MathView } from './MathView';
 import { QuestionFigureCard } from './QuestionFigureCard';
+import { QuestionGraphCard } from './QuestionGraphCard';
+import { QuestionGraphSvg } from './QuestionGraphSvg';
 
 interface QuestionEditorProps {
   questions: Question[];
@@ -24,6 +34,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
   const [selectedId, setSelectedId] = useState<string | null>(questions[0]?.id ?? null);
   const [previewTick, setPreviewTick] = useState(1);
   const [figureGalleryOpen, setFigureGalleryOpen] = useState(false);
+  const [graphGalleryOpen, setGraphGalleryOpen] = useState(false);
 
   const activeQuestion =
     questions.find((q) => q.id === selectedId) ?? questions[0] ?? null;
@@ -40,6 +51,24 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
     const rng = createSeededRng(`SAMPLE::${activeQuestion.id}::${previewTick}`);
     return generateSingleQuestion(activeQuestion, 1, optionCount, rng);
   }, [activeQuestion, optionCount, previewTick]);
+
+  const sampleSlotLabelMap = useMemo(() => {
+    if (!activeQuestion || !sampleResult) return {};
+    return buildSlotLabelMap(activeQuestion.expression, sampleResult.slotValues);
+  }, [activeQuestion, sampleResult]);
+
+  const activeGraphLinkDesc = useMemo(() => {
+    if (!activeQuestion) return null;
+    return describeExpressionGraphLink(activeQuestion.expression);
+  }, [activeQuestion]);
+
+  const activeGraphIsLinked = useMemo(() => {
+    if (!activeQuestion?.graph) return false;
+    return isGraphLinkedToSlots(
+      activeQuestion.graph,
+      getAvailableSlotLabels(activeQuestion.expression)
+    );
+  }, [activeQuestion]);
 
   const handleAdd = () => {
     const q = createBlankQuestion();
@@ -183,6 +212,16 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                             <span aria-hidden="true">·</span>
                             <span className="text-[#1D3557]">
                               Figura {getFigureDef(q.figure.id)!.dimension.toUpperCase()}
+                            </span>
+                          </>
+                        )}
+                        {q.graph && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#1D3557]">
+                              {isGraphLinkedToSlots(q.graph, getAvailableSlotLabels(q.expression))
+                                ? 'Gráfica vinculada'
+                                : 'Gráfica'}
                             </span>
                           </>
                         )}
@@ -380,6 +419,59 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
               )}
             </div>
 
+            {/* Cartesian graph attachment */}
+            <div className="pt-5 border-t border-[#E4E4E7] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-medium text-[#52525B]">
+                    Gráfica cartesiana (opcional)
+                  </span>
+                  <p className="text-[11px] text-[#71717A]">
+                    Agrega planos cartesianos con ecuaciones, integrales sombreadas, tangentes o intersecciones.
+                  </p>
+                </div>
+                {!activeQuestion.graph && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeGraphLinkDesc && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const synced = deriveGraphSyncFromExpression(activeQuestion.expression);
+                          if (synced) {
+                            handleUpdate(activeQuestion.id, { graph: synced.graph });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1D3557] text-white text-xs font-medium hover:bg-[#142640] transition-colors whitespace-nowrap"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>{activeGraphLinkDesc.label}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setGraphGalleryOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] transition-colors whitespace-nowrap"
+                    >
+                      <TrendingUp className="w-3.5 h-3.5 text-[#1D3557]" />
+                      <span>Galería de gráficas</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {activeQuestion.graph && (
+                <QuestionGraphCard
+                  graph={activeQuestion.graph}
+                  expression={activeQuestion.expression}
+                  sampleSlotLabelMap={sampleSlotLabelMap}
+                  onRegenerateSample={() => setPreviewTick((t) => t + 1)}
+                  onChange={(nextGraph) => handleUpdate(activeQuestion.id, { graph: nextGraph })}
+                  onOpenGallery={() => setGraphGalleryOpen(true)}
+                  onRemove={() => handleUpdate(activeQuestion.id, { graph: undefined })}
+                />
+              )}
+            </div>
+
             {/* Answer options configuration */}
             <div className="pt-5 border-t border-[#E4E4E7] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -428,19 +520,45 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
               {activeQuestion.answerMode === 'open' ? (
                 <div className="bg-[#FAFAFA] border border-[#E4E4E7] p-4 space-y-3">
                   {activeQuestion.expression.length > 0 && sampleResult && (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="text-xs text-[#71717A]">Ejemplo aleatorio:</span>
-                        <MathView nodes={sampleResult.resolvedExpression} size="sm" />
+                    sampleResult.graph ? (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <span className="text-xs text-[#71717A]">Ejemplo aleatorio:</span>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewTick((t) => t + 1)}
+                            className="text-xs font-medium text-[#1D3557] hover:underline whitespace-nowrap"
+                          >
+                            Probar otro valor
+                          </button>
+                        </div>
+                        <div className="bg-white border border-[#E4E4E7] p-3 flex flex-col sm:flex-row items-center justify-center gap-6">
+                          <div className="w-full max-w-[240px] shrink-0">
+                            <QuestionGraphSvg
+                              graph={sampleResult.graph}
+                              className="w-full h-auto aspect-[4/3]"
+                            />
+                          </div>
+                          <div className="flex items-center justify-center min-w-0">
+                            <MathView nodes={sampleResult.resolvedExpression} size="md" />
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="text-xs text-[#71717A]">Ejemplo aleatorio:</span>
+                          <MathView nodes={sampleResult.resolvedExpression} size="sm" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTick((t) => t + 1)}
+                          className="text-xs font-medium text-[#1D3557] hover:underline whitespace-nowrap"
+                        >
+                          Probar otro valor
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewTick((t) => t + 1)}
-                        className="text-xs font-medium text-[#1D3557] hover:underline whitespace-nowrap"
-                      >
-                        Probar otro valor
-                      </button>
-                    </div>
+                    )
                   )}
                   <p className="text-xs text-[#52525B] leading-relaxed">
                     Este reactivo se imprimirá como <strong className="font-medium text-[#18181B]">pregunta abierta</strong> sin incisos A–{activeLetters[activeLetters.length - 1]}. En la hoja de alveolos aparecerá marcado como «Abierta» para conservar la numeración del resto del examen.
@@ -458,7 +576,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                           ? `Ejemplo aleatorio · ${sampleResult.evaluatedFigureFormula.metricLabel} (${sampleResult.evaluatedFigureFormula.formulaText}):`
                           : 'Ejemplo aleatorio:'}
                       </span>
-                      {sampleResult.resolvedExpression.length > 0 && (
+                      {sampleResult.resolvedExpression.length > 0 && !sampleResult.graph && (
                         <MathView nodes={sampleResult.resolvedExpression} size="sm" />
                       )}
                     </div>
@@ -480,6 +598,31 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                         />
                       </div>
                     </div>
+                  )}
+
+                  {sampleResult.graph && sampleResult.resolvedExpression.length > 0 ? (
+                    <div className="bg-white border border-[#E4E4E7] p-3 flex flex-col sm:flex-row items-center justify-center gap-6">
+                      <div className="w-full max-w-[240px] shrink-0">
+                        <QuestionGraphSvg
+                          graph={sampleResult.graph}
+                          className="w-full h-auto aspect-[4/3]"
+                        />
+                      </div>
+                      <div className="flex items-center justify-center min-w-0">
+                        <MathView nodes={sampleResult.resolvedExpression} size="md" />
+                      </div>
+                    </div>
+                  ) : (
+                    activeGraphIsLinked && sampleResult.graph && (
+                      <div className="bg-white border border-[#E4E4E7] p-2.5 flex justify-center">
+                        <div className="w-full max-w-[240px]">
+                          <QuestionGraphSvg
+                            graph={sampleResult.graph}
+                            className="w-full h-auto aspect-[4/3]"
+                          />
+                        </div>
+                      </div>
+                    )
                   )}
 
                   {sampleResult.constraintWarning && (
@@ -671,6 +814,24 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
             handleUpdate(activeQuestion.id, { figure: nextFigure });
           }
           setFigureGalleryOpen(false);
+        }}
+      />
+
+      <GraphGalleryModal
+        open={graphGalleryOpen}
+        onClose={() => setGraphGalleryOpen(false)}
+        onSelect={(nextGraph) => {
+          if (activeQuestion) {
+            handleUpdate(activeQuestion.id, {
+              graph: {
+                ...nextGraph,
+                size: activeQuestion.graph?.size ?? nextGraph.size,
+                align: activeQuestion.graph?.align ?? nextGraph.align,
+                caption: activeQuestion.graph?.caption ?? nextGraph.caption,
+              },
+            });
+          }
+          setGraphGalleryOpen(false);
         }}
       />
     </div>

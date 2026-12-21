@@ -1,6 +1,7 @@
 import type { GeneratedQuestion, MathNode } from '../types/exam';
 import { DEFAULT_STOP_MESSAGE } from './coverStyle';
 import { getFigureBlockHeightMm } from './geometryCatalog';
+import { getGraphBlockHeightMm } from './graphEngine';
 
 export type PrintPreviewPage =
   | { kind: 'questions'; pageNum: number; questions: GeneratedQuestion[] }
@@ -69,6 +70,11 @@ export function estimateQuestionHeightMm(
   const stmtLines = Math.max(1, Math.ceil(stmtText.length / charsPerLine));
   const exprH = q.resolvedExpression.length > 0 ? maxExpressionDepthHeightMm(q.resolvedExpression) + 4 : 0;
   const figureH = getFigureBlockHeightMm(q.figure);
+  const graphH = getGraphBlockHeightMm(q.graph);
+  const hasSideBySideGraph = Boolean(q.graph && q.resolvedExpression.length > 0);
+  const bodyVisualH = hasSideBySideGraph
+    ? figureH + Math.max(exprH, graphH)
+    : exprH + figureH + graphH;
   const isOpen = q.evaluationStatus === 'open';
   const optionsRows = showOptionsOnExam && !isOpen ? Math.ceil(q.options.length / 2) : 0;
   const workH = (q.workSpaceLines || 0) * 6 + (q.workSpaceLines > 0 ? 3 : 0);
@@ -77,8 +83,7 @@ export function estimateQuestionHeightMm(
     (hasSectionTitle ? 11 : 0) +
     6 +
     stmtLines * 5 +
-    exprH +
-    figureH +
+    bodyVisualH +
     (isOpen ? 6 : optionsRows * 6 + (optionsRows > 0 ? 3 : 0)) +
     workH +
     7

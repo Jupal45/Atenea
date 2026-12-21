@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { GeneratedQuestion } from '../types/exam';
-import { paginateQuestionsIntoPages } from './pagination';
+import type { GeneratedQuestion, QuestionGraph } from '../types/exam';
+import { computeGraphWithOperationLayoutMm } from './graphEngine';
+import { estimateQuestionHeightMm, paginateQuestionsIntoPages } from './pagination';
 
 function makeDummyQ(num: number, overrides: Partial<GeneratedQuestion> = {}): GeneratedQuestion {
   return {
@@ -51,4 +52,50 @@ test('paginateQuestionsIntoPages inserts standalone DETÉNGASE page after stopAf
     assert.equal(pages[1].message, 'Espere.');
   }
   assert.equal(pages[2].kind, 'questions');
+});
+
+test('graph with operation uses side-by-side layout and max height during pagination', () => {
+  const graph: QuestionGraph = {
+    curves: [{ id: 'c1', expression: '2*x^2', style: 'solid', color: 'black' }],
+    xMin: -2,
+    xMax: 6,
+    yMin: -10,
+    yMax: 80,
+    xStep: 2,
+    yStep: 20,
+    size: 'md',
+    align: 'center',
+  };
+
+  // Large graph + wide expression still keep graph and operation strictly non-overlapping within bounds
+  for (const size of ['sm', 'md', 'lg'] as const) {
+    for (const align of ['left', 'center'] as const) {
+      const g = { ...graph, size, align };
+      const layout = computeGraphWithOperationLayoutMm(g, 28, 167.9, 120);
+      assert.ok(layout.graphX >= 28 - 1e-6);
+      assert.ok(layout.exprX >= layout.graphX + layout.graphW + layout.gapMm - 1e-6);
+      assert.ok(layout.exprX + layout.exprMaxW <= 28 + 167.9 + 1e-6);
+      assert.ok(layout.exprMaxW >= 20);
+    }
+  }
+
+  // Height with both graph and integral matches graph height rather than stacking exprH + graphH
+  const qGraphOnly = makeDummyQ(1, { graph });
+  const qGraphAndExpr = makeDummyQ(2, {
+    graph,
+    resolvedExpression: [
+      {
+        id: 'int1',
+        type: 'integral',
+        definite: true,
+        variable: 'x',
+        lower: [{ id: 'l1', type: 'number', value: '0' }],
+        upper: [{ id: 'u1', type: 'number', value: '5' }],
+        integrand: [{ id: 'b1', type: 'var', symbol: 'x' }],
+      },
+    ],
+  });
+  const hGraphOnly = estimateQuestionHeightMm(qGraphOnly, true, 175.9);
+  const hBoth = estimateQuestionHeightMm(qGraphAndExpr, true, 175.9);
+  assert.equal(hBoth, hGraphOnly);
 });

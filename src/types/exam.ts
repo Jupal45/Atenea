@@ -165,12 +165,85 @@ export interface QuestionFigure {
   shaded?: boolean;
 }
 
+export interface GraphCurve {
+  id: string;
+  /** Safe math expression in x, e.g. "x^2 - 4", "sin(x)", "2x + 1" */
+  expression: string;
+  /** Optional short label shown in legend, e.g. "f(x)" or "L1" */
+  label?: string;
+  style?: 'solid' | 'dashed';
+  color?: 'black' | 'navy' | 'muted';
+}
+
+export interface GraphPoint {
+  id: string;
+  x: number;
+  /** Optional slot label (e.g. "A") bound to this point's x coordinate */
+  xSlot?: string;
+  /** Optional y; when omitted, snaps to curves[0](x) */
+  y?: number;
+  /** Optional slot label (e.g. "B") bound to this point's y coordinate */
+  ySlot?: string;
+  label?: string;
+  /** Hollow white-filled point for removable discontinuities / limits */
+  hollow?: boolean;
+}
+
+export interface GraphShadedArea {
+  curveIndex: number;
+  a: number;
+  b: number;
+  /** Optional slot label (e.g. "A") bound to lower limit a */
+  aSlot?: string;
+  /** Optional slot label (e.g. "B") bound to upper limit b */
+  bSlot?: string;
+}
+
+export interface GraphTangentLine {
+  curveIndex: number;
+  x0: number;
+  /** Optional slot label (e.g. "A") bound to point of tangency x₀ */
+  x0Slot?: string;
+}
+
+export interface QuestionGraph {
+  curves: GraphCurve[];
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+  xStep: number;
+  yStep: number;
+  showGrid?: boolean;
+  showAxes?: boolean;
+  showNumbers?: boolean;
+  showLabels?: boolean;
+  /** Optional shaded integral area between x = a and x = b */
+  shadedArea?: GraphShadedArea;
+  /** Optional tangent line drawn at x = x0 */
+  tangentLine?: GraphTangentLine;
+  /** Optional custom plotted points / hollow discontinuities */
+  points?: GraphPoint[];
+  /** Automatically mark intersections between the first two curves (systems of equations) */
+  autoIntersections?: boolean;
+  /** Optional short caption printed beneath the graph */
+  caption?: string;
+  /** Automatically re-fit axis bounds around curves, shaded area, and points for each generated version */
+  autoFitBounds?: boolean;
+  /** Automatically derive curves and integral/system overlays from the question's math expression */
+  syncWithExpression?: boolean;
+  size: FigureSize;
+  align: FigureAlign;
+}
+
 export interface Question {
   id: string;
   statement: string;
   expression: MathNode[];
   /** Optional 2D or 3D geometric figure attached to this question */
   figure?: QuestionFigure;
+  /** Optional Cartesian graph for calculus or graphing equations */
+  graph?: QuestionGraph;
   points: number;
   workSpaceLines: number;
   answerMode: AnswerMode;
@@ -306,6 +379,8 @@ export interface GeneratedQuestion {
   statement: string;
   resolvedExpression: MathNode[];
   figure?: QuestionFigure;
+  /** Optional Cartesian graph for calculus or graphing equations */
+  graph?: QuestionGraph;
   /** Present when automatic multiple-choice options were evaluated from the attached figure */
   evaluatedFigureFormula?: {
     metricLabel: string;

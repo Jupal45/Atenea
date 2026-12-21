@@ -18,8 +18,28 @@ test('all built-in exam templates generate valid versions with no random value e
   const examPresets = BUILT_IN_TEMPLATES.filter((t) => t.kind === 'exam');
   const coverPresets = BUILT_IN_TEMPLATES.filter((t) => t.kind === 'cover');
 
-  assert.ok(examPresets.length >= 3);
-  assert.ok(coverPresets.length >= 4);
+  assert.ok(examPresets.length >= 6, `Expected at least 6 exam presets, got ${examPresets.length}`);
+  assert.ok(coverPresets.length >= 6, `Expected at least 6 cover presets, got ${coverPresets.length}`);
+  assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_swiss'), 'Missing builtin_cover_swiss');
+  assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_geometry'), 'Missing builtin_cover_geometry');
+  assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_technical'), 'Missing builtin_cover_technical');
+
+  const geoTpl = examPresets.find((t) => t.id === 'builtin_exam_geometry');
+  assert.ok(geoTpl, 'Missing builtin_exam_geometry');
+  assert.ok(geoTpl.questions.every((q) => Boolean(q.figure)), 'Geometry template questions should include figures');
+
+  const calcGraphTpl = examPresets.find((t) => t.id === 'builtin_exam_calculus_graphs');
+  assert.ok(calcGraphTpl, 'Missing builtin_exam_calculus_graphs');
+  assert.ok(
+    calcGraphTpl.questions.some((q) => q.graph?.syncWithExpression),
+    'Calculus graphs template must include linked graphs'
+  );
+
+  const integratedTpl = examPresets.find((t) => t.id === 'builtin_exam_systems_integrated');
+  assert.ok(integratedTpl, 'Missing builtin_exam_systems_integrated');
+  assert.ok(integratedTpl.questions.some((q) => Boolean(q.figure)));
+  assert.ok(integratedTpl.questions.some((q) => Boolean(q.graph?.syncWithExpression)));
+  assert.ok(integratedTpl.questions.some((q) => q.answerMode === 'open'));
 
   for (const tpl of examPresets) {
     const inst = instantiateExamFromTemplate(tpl);

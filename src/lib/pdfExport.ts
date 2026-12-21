@@ -20,7 +20,9 @@ import {
 } from './coverStyle';
 import { astToPlainText } from './mathAst';
 import { getFigureBlockHeightMm } from './geometryCatalog';
+import { computeGraphWithOperationLayoutMm, getGraphBlockHeightMm } from './graphEngine';
 import { drawQuestionFigurePdf } from './pdfGeometry';
+import { drawQuestionGraphAtPdf, drawQuestionGraphPdf } from './pdfGraph';
 import { drawMathList, measureMathList } from './pdfMath';
 
 const PT_TO_MM = 0.352778;
@@ -1017,12 +1019,17 @@ function drawQuestionsPages(
         ? Math.ceil(q.options.length / 2)
         : 0;
     const figureH = getFigureBlockHeightMm(q.figure);
+    const graphH = getGraphBlockHeightMm(q.graph);
+    const hasSideBySideGraph = Boolean(q.graph && mathBox && q.resolvedExpression.length > 0);
+    const exprH = mathBox ? mathBox.ascent + mathBox.descent + 8 : 0;
+    const bodyVisualH = hasSideBySideGraph
+      ? figureH + Math.max(exprH, graphH)
+      : exprH + figureH + graphH;
     const estimatedHeight =
       (hasSectionTitle ? 14 : 0) +
       10 +
       stmtLines.length * 5.2 +
-      (mathBox ? mathBox.ascent + mathBox.descent + 8 : 0) +
-      figureH +
+      bodyVisualH +
       (isOpen ? 7 : optionsRows * 6.5) +
       q.workSpaceLines * 6.5 +
       8;
@@ -1067,20 +1074,49 @@ function drawQuestionsPages(
       y += 2;
     }
 
-    if (mathBox && q.resolvedExpression.length > 0) {
+    if (hasSideBySideGraph && q.graph && mathBox) {
+      if (q.figure) {
+        const usedFigH = drawQuestionFigurePdf(doc, q.figure, margin + 8, innerW - 8, y);
+        y += usedFigH;
+      }
+      const layout = computeGraphWithOperationLayoutMm(
+        q.graph,
+        margin + 8,
+        innerW - 8,
+        mathBox.width
+      );
+      const graphBox = drawQuestionGraphAtPdf(doc, q.graph, layout.graphX, y + 1, layout.graphW);
       const scaledPt =
-        mathBox.width > innerW - 16 ? mathPt * ((innerW - 16) / mathBox.width) : mathPt;
+        mathBox.width > layout.exprMaxW
+          ? mathPt * (layout.exprMaxW / mathBox.width)
+          : mathPt;
       const fitted = measureMathList(doc, q.resolvedExpression, scaledPt);
-      const baselineY = y + fitted.ascent + 3;
-      drawMathList(doc, q.resolvedExpression, margin + 10, baselineY, scaledPt);
-      y = baselineY + fitted.descent + 5.5;
+      const exprTotalH = fitted.ascent + fitted.descent;
+      const plotCenterY = y + 1 + graphBox.heightMm / 2;
+      const baselineY = plotCenterY - exprTotalH / 2 + fitted.ascent;
+      drawMathList(doc, q.resolvedExpression, layout.exprX, baselineY, scaledPt);
+      y += Math.max(graphBox.totalHeightMm + 1, exprTotalH + 5);
     } else {
-      y += 3;
-    }
+      if (mathBox && q.resolvedExpression.length > 0) {
+        const scaledPt =
+          mathBox.width > innerW - 16 ? mathPt * ((innerW - 16) / mathBox.width) : mathPt;
+        const fitted = measureMathList(doc, q.resolvedExpression, scaledPt);
+        const baselineY = y + fitted.ascent + 3;
+        drawMathList(doc, q.resolvedExpression, margin + 10, baselineY, scaledPt);
+        y = baselineY + fitted.descent + 5.5;
+      } else {
+        y += 3;
+      }
 
-    if (q.figure) {
-      const usedFigH = drawQuestionFigurePdf(doc, q.figure, margin + 8, innerW - 8, y);
-      y += usedFigH;
+      if (q.figure) {
+        const usedFigH = drawQuestionFigurePdf(doc, q.figure, margin + 8, innerW - 8, y);
+        y += usedFigH;
+      }
+
+      if (q.graph) {
+        const usedGraphH = drawQuestionGraphPdf(doc, q.graph, margin + 8, innerW - 8, y);
+        y += usedGraphH;
+      }
     }
 
     if (isOpen) {

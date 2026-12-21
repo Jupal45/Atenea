@@ -11,6 +11,7 @@ import type {
 } from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
 import { buildFigureOptions, isFigureEvaluatable, resolveFigureParams } from './geometryEval';
+import { buildSlotLabelMap, resolveQuestionGraph } from './graphLink';
 import { collectSlots, substituteSlots } from './mathAst';
 import {
   createSeededRng,
@@ -1496,6 +1497,13 @@ export function generateSingleQuestion(
     warning = warning ? `${warning} ${resolvedFig.warning}` : resolvedFig.warning;
   }
 
+  // Resolve any graph linked to this question's random variables (A, B, ...)
+  const buildOutputGraph = (expr: MathNode[], slotVals: Record<string, number>) => {
+    if (!question.graph) return undefined;
+    const labelMap = buildSlotLabelMap(expr, slotVals);
+    return resolveQuestionGraph(question.graph, labelMap, expr);
+  };
+
   // Open-ended question mode (only allowed when neither expression nor figure can be evaluated)
   if (question.answerMode === 'open') {
     return {
@@ -1504,6 +1512,7 @@ export function generateSingleQuestion(
       statement: question.statement,
       resolvedExpression,
       figure: outputFigure,
+      graph: buildOutputGraph(question.expression, values),
       slotValues: values,
       points: question.points,
       workSpaceLines: question.workSpaceLines,
@@ -1533,6 +1542,7 @@ export function generateSingleQuestion(
       statement: question.statement,
       resolvedExpression,
       figure: outputFigure,
+      graph: buildOutputGraph(question.expression, values),
       slotValues: values,
       points: question.points,
       workSpaceLines: question.workSpaceLines,
@@ -1598,6 +1608,7 @@ export function generateSingleQuestion(
         statement: question.statement,
         resolvedExpression,
         figure: outputFigure,
+        graph: buildOutputGraph(question.expression, values),
         evaluatedFigureFormula: {
           metricLabel: figEval.metricLabel,
           formulaText: figEval.formulaText,
@@ -1635,6 +1646,7 @@ export function generateSingleQuestion(
       statement: question.statement,
       resolvedExpression,
       figure: outputFigure,
+      graph: buildOutputGraph(question.expression, values),
       slotValues: values,
       points: question.points,
       workSpaceLines: question.workSpaceLines,
@@ -1675,6 +1687,7 @@ export function generateSingleQuestion(
     statement: question.statement,
     resolvedExpression,
     figure: outputFigure,
+    graph: buildOutputGraph(question.expression, values),
     slotValues: values,
     points: question.points,
     workSpaceLines: question.workSpaceLines,

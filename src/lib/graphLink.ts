@@ -1,0 +1,862 @@
+import type { GraphCurve, GraphPoint, MathNode, QuestionGraph } from '../types/exam';
+import { collectSlots } from './mathAst';
+import {
+  approximateDerivative,
+  evaluateGraphExpression,
+  findCurveIntersections,
+  isValidGraphExpression,
+} from './graphEngine';
+
+/**
+ * Maps each slot's uppercase label (e.g. "A", "B") to its concrete numeric value
+ * drawn for the current exam version.
+ */
+export function buildSlotLabelMap(
+  expression: MathNode[],
+  slotValuesById: Record<string, number>
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of collectSlots(expression)) {
+    const val = slotValuesById[s.id];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      out[s.label] = val;
+    }
+  }
+  return out;
+}
+
+/**
+ * Extracts a unique ordered list of available slot labels from an expression.
+ */
+export function getAvailableSlotLabels(expression: MathNode[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of collectSlots(expression)) {
+    if (!seen.has(s.label)) {
+      seen.add(s.label);
+      out.push(s.label);
+    }
+  }
+  return out;
+}
+
+/**
+ * Formats a concrete number cleanly for display inside graph legends and captions.
+ */
+function fmtVal(n: number): string {
+  if (Math.abs(n) < 1e-9) return '0';
+  if (Math.abs(n - Math.round(n)) < 1e-6) return String(Math.round(n));
+  return Number(n.toFixed(2)).toString();
+}
+
+function isSimpleAtom(nodes: MathNode[]): boolean {
+  if (nodes.length !== 1) return false;
+  const n = nodes[0];
+  return n.type === 'number' || n.type === 'var' || n.type === 'slot';
+}
+
+function needsMulBefore(prev: MathNode | null, next: MathNode): boolean {
+  if (!prev) return false;
+  if (prev.type === 'op' || next.type === 'op') return false;
+  return true;
+}
+
+/**
+ * Converts an Atenea structural AST into safe graph parser syntax while preserving
+ * parametric slot labels (A, B, C, ...) so they can be substituted per exam version.
+ */
+export function astToGraphExpression(nodes: MathNode[], independentVar = 'x'): string {
+  const parts: string[] = [];
+  let prev: MathNode | null = null;
+
+  for (const n of nodes) {
+    if (needsMulBefore(prev, n)) {
+      parts.push('*');
+    }
+
+    switch (n.type) {
+      case 'slot':
+        parts.push(n.label);
+        break;
+      case 'number':
+        parts.push(n.value.trim());
+        break;
+      case 'var': {
+        const sym = n.symbol;
+        if (sym === independentVar) parts.push('x');
+        else if (sym === 'π') parts.push('pi');
+        else if (sym === 'e') parts.push('e');
+        else parts.push(sym);
+        break;
+      }
+      case 'op': {
+        const sym = n.symbol;
+        if (sym === '−' || sym === '-') parts.push(' - ');
+        else if (sym === '+') parts.push(' + ');
+        else if (sym === '×' || sym === '·' || sym === '*') parts.push('*');
+        else if (sym === '÷' || sym === '/') parts.push('/');
+        else parts.push(` ${sym} `);
+        break;
+      }
+      case 'fraction': {
+        const num = astToGraphExpression(n.num, independentVar) || '1';
+        const den = astToGraphExpression(n.den, independentVar) || '1';
+        const numWrap = isSimpleAtom(n.num) ? num : `(${num})`;
+        const denWrap = isSimpleAtom(n.den) ? den : `(${den})`;
+        parts.push(`${numWrap}/${denWrap}`);
+        break;
+      }
+      case 'power': {
+        const base = astToGraphExpression(n.base, independentVar) || 'x';
+        const exp = astToGraphExpression(n.exp, independentVar) || '1';
+        const baseWrap = isSimpleAtom(n.base) ? base : `(${base})`;
+        const expWrap = isSimpleAtom(n.exp) ? exp : `(${exp})`;
+        parts.push(`${baseWrap}^${expWrap}`);
+        break;
+      }
+      case 'sqrt': {
+        const rad = astToGraphExpression(n.radicand, independentVar) || 'x';
+        if (n.index && n.index.length > 0) {
+          const idx = astToGraphExpression(n.index, independentVar) || '2';
+          parts.push(`(${rad})^(1/(${idx}))`);
+        } else {
+          parts.push(`sqrt(${rad})`);
+        }
+        break;
+      }
+      case 'parens': {
+        const inner = astToGraphExpression(n.content, independentVar);
+        parts.push(n.style === '||' ? `|${inner}|` : `(${inner})`);
+        break;
+      }
+      case 'trig': {
+        const arg = astToGraphExpression(n.arg, independentVar) || 'x';
+        parts.push(`${n.fn}(${arg})`);
+        break;
+      }
+      case 'log': {
+        const arg = astToGraphExpression(n.arg, independentVar) || 'x';
+        if (n.kind === 'ln') {
+          parts.push(`ln(${arg})`);
+        } else if (n.base && n.base.length > 0) {
+          const base = astToGraphExpression(n.base, independentVar) || '10';
+          parts.push(`(ln(${arg})/ln(${base}))`);
+        } else {
+          parts.push(`log(${arg})`);
+        }
+        break;
+      }
+      case 'integral': {
+        parts.push(astToGraphExpression(n.integrand, n.variable));
+        break;
+      }
+      case 'derivative': {
+        parts.push(astToGraphExpression(n.expr, n.variable));
+        break;
+      }
+      case 'limit': {
+        parts.push(astToGraphExpression(n.expr, n.variable));
+        break;
+      }
+      default:
+        break;
+    }
+
+    prev = n;
+  }
+
+  return parts.join('').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Safely substitutes uppercase slot labels (A, B, C, ...) inside a graph expression string.
+ * Wraps negative numbers in parentheses so e.g. A^2 with A = -3 evaluates to 9.
+ * Uses case-sensitive word boundaries so lowercase function names (sin, cos, abs, ln, x) are never touched.
+ */
+export function substituteSlotsInGraphExpression(
+  raw: string,
+  slotLabelMap: Record<string, number>
+): string {
+  const keys = Object.keys(slotLabelMap).sort((a, b) => b.length - a.length);
+  if (keys.length === 0) return raw;
+  const escaped = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  // Avoid matching tokens attached to another letter or subscript digit (like L1 or Ax-style custom identifiers)
+  const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_₁₂₃₄₀])`, 'g');
+  return raw.replace(regex, (match) => {
+    const val = slotLabelMap[match];
+    if (val === undefined || !Number.isFinite(val)) return match;
+    return val < 0 ? `(${fmtVal(val)})` : fmtVal(val);
+  });
+}
+
+/**
+ * Substitutes `{A}` placeholders (and standalone slot tokens matching `slotLabelMap`)
+ * inside legend labels and captions, then cleans simple algebraic formatting.
+ */
+export function substituteSlotsInGraphLabel(
+  raw: string,
+  slotLabelMap: Record<string, number>
+): string {
+  if (!raw) return '';
+  let out = raw;
+  const keys = Object.keys(slotLabelMap).sort((a, b) => b.length - a.length);
+  for (const k of keys) {
+    const val = slotLabelMap[k];
+    if (val === undefined || !Number.isFinite(val)) continue;
+    const str = fmtVal(val);
+    out = out.replace(new RegExp(`\\{${k}\\}`, 'g'), str);
+  }
+  if (keys.length > 0) {
+    const escaped = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_₁₂₃₄₀])`, 'g');
+    out = out.replace(regex, (match) => {
+      const val = slotLabelMap[match];
+      if (val === undefined || !Number.isFinite(val)) return match;
+      return fmtVal(val);
+    });
+  }
+  // Light cosmetic polish for legend expressions
+  out = out
+    .replace(/\+\s*-(\d)/g, '− $1')
+    .replace(/-\s*-(\d)/g, '+ $1')
+    .replace(/\*\s*x/g, 'x')
+    .replace(/\*\s*\(/g, '(')
+    .replace(/\^2\b/g, '²')
+    .replace(/\^3\b/g, '³');
+  return out;
+}
+
+/**
+ * Checks whether a raw graph curve expression is syntactically valid once
+ * any available slot labels (A, B, ...) are replaced with safe sample numbers.
+ */
+export function isValidLinkedGraphExpression(
+  raw: string,
+  availableLabels: string[]
+): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (isValidGraphExpression(trimmed)) return true;
+  if (availableLabels.length === 0) return false;
+  const sampleMap: Record<string, number> = {};
+  availableLabels.forEach((lbl, idx) => {
+    sampleMap[lbl] = idx + 2;
+  });
+  const substituted = substituteSlotsInGraphExpression(trimmed, sampleMap);
+  return isValidGraphExpression(substituted);
+}
+
+/**
+ * Attempts to parse a single AST limit node list into either a slot label or a fixed number.
+ */
+function extractBoundRef(nodes: MathNode[]): { value: number; slot?: string } {
+  if (nodes.length === 1) {
+    const n = nodes[0];
+    if (n.type === 'slot') return { value: 0, slot: n.label };
+    if (n.type === 'number') {
+      const parsed = Number(n.value.trim());
+      if (Number.isFinite(parsed)) return { value: parsed };
+    }
+    if (n.type === 'var' && n.symbol === 'π') return { value: Math.PI };
+    if (n.type === 'var' && n.symbol === 'e') return { value: Math.E };
+  }
+  // Check leading minus + number (e.g. -2)
+  if (
+    nodes.length === 2 &&
+    nodes[0].type === 'op' &&
+    (nodes[0].symbol === '−' || nodes[0].symbol === '-') &&
+    nodes[1].type === 'number'
+  ) {
+    const parsed = Number(nodes[1].value.trim());
+    if (Number.isFinite(parsed)) return { value: -parsed };
+  }
+  // Try evaluating constant expression without slots
+  const exprStr = astToGraphExpression(nodes, 'x');
+  const val = exprStr ? evaluateGraphExpression(exprStr, 0) : null;
+  if (val !== null && Number.isFinite(val)) return { value: val };
+  return { value: 0 };
+}
+
+/**
+ * Attempts to solve a simple linear equation AST (`a*x + b*y = c`) into `y = expr(x)`
+ * while preserving slot labels like A, B, C.
+ */
+function solveLinearEqForY(eqNodes: MathNode[]): string | null {
+  const eqIdx = eqNodes.findIndex((n) => n.type === 'op' && n.symbol === '=');
+  if (eqIdx <= 0 || eqIdx >= eqNodes.length - 1) return null;
+  const lhs = eqNodes.slice(0, eqIdx);
+  const rhs = eqNodes.slice(eqIdx + 1);
+  // Handle simple `y = expr`
+  if (lhs.length === 1 && lhs[0].type === 'var' && lhs[0].symbol === 'y') {
+    const rightStr = astToGraphExpression(rhs, 'x');
+    return rightStr && !/\by\b/.test(rightStr) ? rightStr : null;
+  }
+  // Split linear terms of lhs into x-coeff, y-coeff, const
+  const parseTerms = (nodes: MathNode[]): { ax: string[]; by: string[]; c: string[] } | null => {
+    const ax: string[] = [];
+    const by: string[] = [];
+    const c: string[] = [];
+    let sign = '+';
+    let termNodes: MathNode[] = [];
+
+    const flush = () => {
+      if (termNodes.length === 0) return;
+      const hasY = termNodes.some((n) => n.type === 'var' && n.symbol === 'y');
+      const hasX = termNodes.some((n) => n.type === 'var' && n.symbol === 'x');
+      if (hasY && hasX) return false;
+      const s = sign === '-' ? '-' : '+';
+      if (hasY) {
+        const coeffNodes = termNodes.filter((n) => !(n.type === 'var' && n.symbol === 'y'));
+        const coeff = coeffNodes.length > 0 ? astToGraphExpression(coeffNodes, 'x') : '1';
+        by.push(s === '-' ? `-(${coeff})` : coeff);
+      } else if (hasX) {
+        ax.push(s === '-' ? `-(${astToGraphExpression(termNodes, 'x')})` : astToGraphExpression(termNodes, 'x'));
+      } else {
+        c.push(s === '-' ? `-(${astToGraphExpression(termNodes, 'x')})` : astToGraphExpression(termNodes, 'x'));
+      }
+      termNodes = [];
+      return true;
+    };
+
+    for (const n of nodes) {
+      if (n.type === 'op' && (n.symbol === '+' || n.symbol === '−' || n.symbol === '-')) {
+        if (termNodes.length > 0) {
+          if (flush() === false) return null;
+        }
+        sign = n.symbol === '+' ? '+' : '-';
+      } else {
+        termNodes.push(n);
+      }
+    }
+    if (flush() === false) return null;
+    return { ax, by, c };
+  };
+
+  const L = parseTerms(lhs);
+  const R = parseTerms(rhs);
+  if (!L || !R) return null;
+  if (L.by.length === 0 && R.by.length === 0) return null;
+  if (R.by.length > 0) return null; // keep simple: y terms on lhs
+  const bySum = L.by.join(' + ');
+  const rhsParts = [...R.ax, ...R.c, ...L.ax.map((t) => `-(${t})`), ...L.c.map((t) => `-(${t})`)];
+  const numerator = rhsParts.length > 0 ? rhsParts.join(' + ') : '0';
+  if (bySum === '1') return numerator;
+  return `(${numerator})/(${bySum})`;
+}
+
+/**
+ * Formats a pretty label template using `{A}` placeholders so legends update per version.
+ */
+function buildTemplateLabel(rawExpr: string, varLabels: string[]): string {
+  let out = rawExpr;
+  if (varLabels.length > 0) {
+    const escaped = [...varLabels]
+      .sort((a, b) => b.length - a.length)
+      .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_])`, 'g');
+    out = out.replace(regex, '{$1}');
+  }
+  return out
+    .replace(/\*\s*x/g, 'x')
+    .replace(/\*\s*\(/g, '(')
+    .replace(/\^2\b/g, '²')
+    .replace(/\^3\b/g, '³');
+}
+
+export interface GraphSyncResult {
+  graph: QuestionGraph;
+  summary: string;
+}
+
+function findFirstNode<T extends MathNode['type']>(
+  nodes: MathNode[],
+  type: T
+): Extract<MathNode, { type: T }> | null {
+  for (const n of nodes) {
+    if (n.type === type) return n as Extract<MathNode, { type: T }>;
+  }
+  return null;
+}
+
+/**
+ * Describes what kind of automatic link is available for a question's expression,
+ * used by the editor UI to display a clear, contextual sync button label.
+ */
+export function describeExpressionGraphLink(
+  expression: MathNode[]
+): { kind: 'integral' | 'derivative' | 'system' | 'expression'; label: string } | null {
+  if (expression.length === 0) return null;
+  const intNode = findFirstNode(expression, 'integral');
+  if (intNode) {
+    const vars = collectSlots([intNode]).map((s) => s.label);
+    const unique = Array.from(new Set(vars));
+    return {
+      kind: 'integral',
+      label:
+        intNode.definite && unique.length > 0
+          ? `Conectar con la integral (${unique.join(', ')})`
+          : 'Conectar con la integral',
+    };
+  }
+  const sysNode = findFirstNode(expression, 'system');
+  if (sysNode) {
+    return {
+      kind: 'system',
+      label: 'Conectar con el sistema de ecuaciones',
+    };
+  }
+  const derivNode = findFirstNode(expression, 'derivative');
+  if (derivNode) {
+    return {
+      kind: 'derivative',
+      label: 'Conectar con la derivada',
+    };
+  }
+  const slots = getAvailableSlotLabels(expression);
+  return {
+    kind: 'expression',
+    label:
+      slots.length > 0
+        ? `Conectar con la operación (${slots.join(', ')})`
+        : 'Graficar la operación',
+  };
+}
+
+/**
+ * Derives a parametric `QuestionGraph` synced with the question's math expression
+ * (definite integrals, derivatives, 2×2 systems, or general functions), preserving
+ * display preferences from `existing` when provided.
+ */
+export function deriveGraphSyncFromExpression(
+  expression: MathNode[],
+  existing?: QuestionGraph
+): GraphSyncResult | null {
+  if (expression.length === 0) return null;
+  const varLabels = getAvailableSlotLabels(expression);
+  const baseDisplay = {
+    showGrid: existing?.showGrid ?? true,
+    showAxes: existing?.showAxes ?? true,
+    showNumbers: existing?.showNumbers ?? true,
+    showLabels: existing?.showLabels ?? true,
+    size: existing?.size ?? ('md' as const),
+    align: existing?.align ?? ('center' as const),
+    ...(existing?.caption ? { caption: existing.caption } : {}),
+  };
+
+  // 1) Integral node (definite or indefinite)
+  const intNode = findFirstNode(expression, 'integral');
+  if (intNode) {
+    const integrandExpr = astToGraphExpression(intNode.integrand, intNode.variable) || 'x^2';
+    const labelTemplate = `f(${intNode.variable}) = ${buildTemplateLabel(integrandExpr, varLabels)}`;
+    let shadedArea: QuestionGraph['shadedArea'];
+    let summary = `Graficando ${labelTemplate}`;
+    if (intNode.definite) {
+      const loRef = extractBoundRef(intNode.lower);
+      const hiRef = extractBoundRef(intNode.upper);
+      shadedArea = {
+        curveIndex: 0,
+        a: loRef.value,
+        b: hiRef.value,
+        ...(loRef.slot ? { aSlot: loRef.slot } : {}),
+        ...(hiRef.slot ? { bSlot: hiRef.slot } : {}),
+      };
+      const aDesc = loRef.slot ?? fmtVal(loRef.value);
+      const bDesc = hiRef.slot ?? fmtVal(hiRef.value);
+      summary = `Área conectada a ∫[${aDesc}, ${bDesc}] ${buildTemplateLabel(integrandExpr, varLabels)} d${intNode.variable}`;
+    }
+    return {
+      graph: {
+        ...baseDisplay,
+        curves: [
+          {
+            id: existing?.curves[0]?.id ?? 'c1',
+            expression: integrandExpr,
+            label: labelTemplate,
+            style: 'solid',
+            color: 'black',
+          },
+        ],
+        xMin: existing?.xMin ?? -2,
+        xMax: existing?.xMax ?? 8,
+        yMin: existing?.yMin ?? -2,
+        yMax: existing?.yMax ?? 10,
+        xStep: existing?.xStep ?? 1,
+        yStep: existing?.yStep ?? 2,
+        ...(shadedArea ? { shadedArea } : {}),
+        ...(existing?.tangentLine ? { tangentLine: existing.tangentLine } : {}),
+        ...(existing?.points ? { points: existing.points } : {}),
+        autoFitBounds: true,
+        syncWithExpression: true,
+      },
+      summary,
+    };
+  }
+
+  // 2) 2x2 Linear system
+  const sysNode = findFirstNode(expression, 'system');
+  if (sysNode) {
+    const y1 = solveLinearEqForY(sysNode.eq1);
+    const y2 = solveLinearEqForY(sysNode.eq2);
+    if (y1 && y2) {
+      return {
+        graph: {
+          ...baseDisplay,
+          curves: [
+            {
+              id: existing?.curves[0]?.id ?? 'c1',
+              expression: y1,
+              label: `L₁: y = ${buildTemplateLabel(y1, varLabels)}`,
+              style: 'solid',
+              color: 'black',
+            },
+            {
+              id: existing?.curves[1]?.id ?? 'c2',
+              expression: y2,
+              label: `L₂: y = ${buildTemplateLabel(y2, varLabels)}`,
+              style: 'dashed',
+              color: 'navy',
+            },
+          ],
+          xMin: existing?.xMin ?? -6,
+          xMax: existing?.xMax ?? 6,
+          yMin: existing?.yMin ?? -6,
+          yMax: existing?.yMax ?? 6,
+          xStep: existing?.xStep ?? 1,
+          yStep: existing?.yStep ?? 1,
+          autoIntersections: true,
+          autoFitBounds: true,
+          syncWithExpression: true,
+        },
+        summary: 'Sistema conectado con intersección automática en cada versión',
+      };
+    }
+  }
+
+  // 3) Derivative node
+  const derivNode = findFirstNode(expression, 'derivative');
+  if (derivNode) {
+    const exprStr = astToGraphExpression(derivNode.expr, derivNode.variable) || 'x^2';
+    const labelTemplate = `f(${derivNode.variable}) = ${buildTemplateLabel(exprStr, varLabels)}`;
+    return {
+      graph: {
+        ...baseDisplay,
+        curves: [
+          {
+            id: existing?.curves[0]?.id ?? 'c1',
+            expression: exprStr,
+            label: labelTemplate,
+            style: 'solid',
+            color: 'black',
+          },
+        ],
+        xMin: existing?.xMin ?? -4,
+        xMax: existing?.xMax ?? 4,
+        yMin: existing?.yMin ?? -4,
+        yMax: existing?.yMax ?? 8,
+        xStep: existing?.xStep ?? 1,
+        yStep: existing?.yStep ?? 2,
+        ...(existing?.tangentLine
+          ? { tangentLine: existing.tangentLine }
+          : { tangentLine: { curveIndex: 0, x0: 1 } }),
+        autoFitBounds: true,
+        syncWithExpression: true,
+      },
+      summary: `Curva conectada a la derivada de ${labelTemplate}`,
+    };
+  }
+
+  // 4) General expression (strip right-hand side if equation like y = ... or expr = c)
+  const eqIdx = expression.findIndex((n) => n.type === 'op' && n.symbol === '=');
+  let targetNodes = expression;
+  if (eqIdx > 0 && eqIdx < expression.length - 1) {
+    const lhs = expression.slice(0, eqIdx);
+    const rhs = expression.slice(eqIdx + 1);
+    if (lhs.length === 1 && lhs[0].type === 'var' && lhs[0].symbol === 'y') {
+      targetNodes = rhs;
+    } else {
+      targetNodes = lhs;
+    }
+  }
+  const exprStr = astToGraphExpression(targetNodes, 'x');
+  if (!exprStr) return null;
+  const labelTemplate = `f(x) = ${buildTemplateLabel(exprStr, varLabels)}`;
+
+  return {
+    graph: {
+      ...baseDisplay,
+      curves: [
+        {
+          id: existing?.curves[0]?.id ?? 'c1',
+          expression: exprStr,
+          label: labelTemplate,
+          style: 'solid',
+          color: 'black',
+        },
+      ],
+      xMin: existing?.xMin ?? -5,
+      xMax: existing?.xMax ?? 5,
+      yMin: existing?.yMin ?? -5,
+      yMax: existing?.yMax ?? 5,
+      xStep: existing?.xStep ?? 1,
+      yStep: existing?.yStep ?? 1,
+      ...(existing?.shadedArea ? { shadedArea: existing.shadedArea } : {}),
+      ...(existing?.tangentLine ? { tangentLine: existing.tangentLine } : {}),
+      ...(existing?.points ? { points: existing.points } : {}),
+      autoFitBounds: true,
+      syncWithExpression: true,
+    },
+    summary: `Gráfica conectada a ${labelTemplate}`,
+  };
+}
+
+function pickNiceStep(range: number): number {
+  const raw = Math.max(0.1, range) / 6;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const scaled = raw / pow;
+  let nice = 1;
+  if (scaled <= 1.2) nice = 1;
+  else if (scaled <= 2.5) nice = 2;
+  else if (scaled <= 5.5) nice = 5;
+  else nice = 10;
+  return Math.max(0.5, nice * pow);
+}
+
+/**
+ * Computes clean, textbook-grade axis bounds and tick steps framing a resolved
+ * concrete graph (curves, shaded integral interval `[a, b]`, tangent point, and intersections).
+ */
+export function computeAutoFitBounds(
+  graph: QuestionGraph
+): Pick<QuestionGraph, 'xMin' | 'xMax' | 'yMin' | 'yMax' | 'xStep' | 'yStep'> {
+  let xMin: number;
+  let xMax: number;
+
+  if (graph.shadedArea) {
+    const lo = Math.min(graph.shadedArea.a, graph.shadedArea.b);
+    const hi = Math.max(graph.shadedArea.a, graph.shadedArea.b);
+    const span = Math.max(2, hi - lo);
+    const pad = Math.max(1, Math.ceil(span * 0.35));
+    xMin = Math.floor(lo - pad);
+    xMax = Math.ceil(hi + pad);
+    // Include y-axis when close to zero for clean textbook framing
+    if (xMin > 0 && xMin <= 2) xMin = -1;
+    if (xMax < 0 && xMax >= -2) xMax = 1;
+  } else if (graph.tangentLine) {
+    xMin = Math.floor(graph.tangentLine.x0 - 3.5);
+    xMax = Math.ceil(graph.tangentLine.x0 + 3.5);
+  } else if (graph.autoIntersections && graph.curves.length >= 2) {
+    const hits = findCurveIntersections(
+      graph.curves[0].expression,
+      graph.curves[1].expression,
+      -12,
+      12
+    );
+    if (hits.length > 0) {
+      const xs = hits.map((h) => h.x);
+      const lo = Math.min(...xs, 0);
+      const hi = Math.max(...xs, 0);
+      xMin = Math.floor(lo - 3);
+      xMax = Math.ceil(hi + 3);
+    } else {
+      xMin = -5;
+      xMax = 5;
+    }
+  } else if (graph.points && graph.points.length > 0) {
+    const xs = graph.points.map((pt) => pt.x);
+    xMin = Math.floor(Math.min(...xs, 0) - 2);
+    xMax = Math.ceil(Math.max(...xs, 0) + 2);
+  } else {
+    xMin = graph.xMin;
+    xMax = graph.xMax > graph.xMin ? graph.xMax : graph.xMin + 10;
+  }
+
+  if (xMax - xMin < 3) {
+    xMin -= 1;
+    xMax += 1;
+  }
+
+  const ys: number[] = [];
+  if (graph.shadedArea) {
+    ys.push(0); // ensure x-axis baseline is visible
+  }
+
+  const sampleCount = 60;
+  const dx = (xMax - xMin) / sampleCount;
+  for (const curve of graph.curves) {
+    if (!curve.expression.trim()) continue;
+    for (let i = 0; i <= sampleCount; i += 1) {
+      const wx = xMin + i * dx;
+      const wy = evaluateGraphExpression(curve.expression, wx);
+      if (wy !== null && Number.isFinite(wy) && Math.abs(wy) < 1e4) {
+        ys.push(wy);
+      }
+    }
+  }
+
+  if (graph.tangentLine && graph.curves[graph.tangentLine.curveIndex]) {
+    const c = graph.curves[graph.tangentLine.curveIndex];
+    const y0 = evaluateGraphExpression(c.expression, graph.tangentLine.x0);
+    const m = approximateDerivative(c.expression, graph.tangentLine.x0);
+    if (y0 !== null && Number.isFinite(y0)) ys.push(y0);
+    if (y0 !== null && m !== null && Number.isFinite(m)) {
+      ys.push(y0 + m * (xMin - graph.tangentLine.x0));
+      ys.push(y0 + m * (xMax - graph.tangentLine.x0));
+    }
+  }
+
+  if (graph.points) {
+    for (const pt of graph.points) {
+      const py =
+        typeof pt.y === 'number' && Number.isFinite(pt.y)
+          ? pt.y
+          : graph.curves[0]
+            ? evaluateGraphExpression(graph.curves[0].expression, pt.x)
+            : null;
+      if (py !== null && Number.isFinite(py)) ys.push(py);
+    }
+  }
+
+  let yMin = graph.yMin;
+  let yMax = graph.yMax > graph.yMin ? graph.yMax : graph.yMin + 10;
+
+  if (ys.length >= 2) {
+    ys.sort((a, b) => a - b);
+    // Use 5th..95th percentile for curve extremes when there are many samples to avoid asymptote blow-up
+    const loIdx = ys.length > 20 ? Math.floor(ys.length * 0.04) : 0;
+    const hiIdx = ys.length > 20 ? Math.ceil(ys.length * 0.96) - 1 : ys.length - 1;
+    let rawLo = ys[loIdx];
+    let rawHi = ys[hiIdx];
+    if (graph.shadedArea) {
+      rawLo = Math.min(rawLo, 0);
+      rawHi = Math.max(rawHi, 0);
+    }
+    const span = Math.max(2, rawHi - rawLo);
+    const yStepCand = pickNiceStep(span * 1.25);
+    yMin = Math.floor((rawLo - span * 0.14) / yStepCand) * yStepCand;
+    yMax = Math.ceil((rawHi + span * 0.18) / yStepCand) * yStepCand;
+    if (yMin > 0 && yMin <= yStepCand) yMin = -yStepCand;
+    if (yMax < 0 && yMax >= -yStepCand) yMax = yStepCand;
+    if (yMax <= yMin) yMax = yMin + 4;
+  }
+
+  const xStep = pickNiceStep(xMax - xMin);
+  const yStep = pickNiceStep(yMax - yMin);
+
+  return { xMin, xMax, yMin, yMax, xStep, yStep };
+}
+
+/**
+ * Resolves a question's attached graph for a specific version draw by substituting
+ * concrete slot values into curve expressions, labels, captions, shaded integral limits,
+ * tangent line x₀, and plotted points, then optionally auto-fitting axis bounds.
+ */
+export function resolveQuestionGraph(
+  graph: QuestionGraph | undefined,
+  slotLabelMap: Record<string, number>,
+  expression?: MathNode[]
+): QuestionGraph | undefined {
+  if (!graph) return undefined;
+
+  // If syncWithExpression is active and expression is available, refresh template structure first
+  let working: QuestionGraph = graph;
+  if (graph.syncWithExpression && expression && expression.length > 0) {
+    const synced = deriveGraphSyncFromExpression(expression, graph);
+    if (synced) {
+      working = {
+        ...synced.graph,
+        // Preserve any explicit user overrides for tangent / points / caption / style
+        tangentLine: graph.tangentLine ?? synced.graph.tangentLine,
+        points: graph.points ?? synced.graph.points,
+        autoFitBounds: graph.autoFitBounds ?? synced.graph.autoFitBounds,
+        syncWithExpression: true,
+        caption: graph.caption,
+        size: graph.size,
+        align: graph.align,
+        showGrid: graph.showGrid,
+        showAxes: graph.showAxes,
+        showNumbers: graph.showNumbers,
+        showLabels: graph.showLabels,
+      };
+    }
+  }
+
+  const resolvedCurves: GraphCurve[] = working.curves.map((c) => ({
+    ...c,
+    expression: substituteSlotsInGraphExpression(c.expression, slotLabelMap),
+    ...(c.label ? { label: substituteSlotsInGraphLabel(c.label, slotLabelMap) } : {}),
+  }));
+
+  const resolvedShadedArea = working.shadedArea
+    ? {
+        ...working.shadedArea,
+        a:
+          working.shadedArea.aSlot && working.shadedArea.aSlot in slotLabelMap
+            ? slotLabelMap[working.shadedArea.aSlot]
+            : working.shadedArea.a,
+        b:
+          working.shadedArea.bSlot && working.shadedArea.bSlot in slotLabelMap
+            ? slotLabelMap[working.shadedArea.bSlot]
+            : working.shadedArea.b,
+      }
+    : undefined;
+
+  const resolvedTangentLine = working.tangentLine
+    ? {
+        ...working.tangentLine,
+        x0:
+          working.tangentLine.x0Slot && working.tangentLine.x0Slot in slotLabelMap
+            ? slotLabelMap[working.tangentLine.x0Slot]
+            : working.tangentLine.x0,
+      }
+    : undefined;
+
+  const resolvedPoints: GraphPoint[] | undefined = working.points?.map((pt) => ({
+    ...pt,
+    x: pt.xSlot && pt.xSlot in slotLabelMap ? slotLabelMap[pt.xSlot] : pt.x,
+    y:
+      pt.ySlot && pt.ySlot in slotLabelMap
+        ? slotLabelMap[pt.ySlot]
+        : pt.y,
+    ...(pt.label ? { label: substituteSlotsInGraphLabel(pt.label, slotLabelMap) } : {}),
+  }));
+
+  const resolvedCaption = working.caption
+    ? substituteSlotsInGraphLabel(working.caption, slotLabelMap)
+    : working.caption;
+
+  const resolved: QuestionGraph = {
+    ...working,
+    curves: resolvedCurves,
+    ...(resolvedShadedArea ? { shadedArea: resolvedShadedArea } : {}),
+    ...(resolvedTangentLine ? { tangentLine: resolvedTangentLine } : {}),
+    ...(resolvedPoints ? { points: resolvedPoints } : {}),
+    ...(resolvedCaption !== undefined ? { caption: resolvedCaption } : {}),
+  };
+
+  if (working.autoFitBounds) {
+    return {
+      ...resolved,
+      ...computeAutoFitBounds(resolved),
+    };
+  }
+
+  return resolved;
+}
+
+/**
+ * Returns true if the graph references any variable slot (via sync, expressions,
+ * integral limits, tangent point, or custom points).
+ */
+export function isGraphLinkedToSlots(
+  graph: QuestionGraph | undefined,
+  availableLabels: string[]
+): boolean {
+  if (!graph || availableLabels.length === 0) return false;
+  if (graph.syncWithExpression) return true;
+  if (graph.shadedArea?.aSlot || graph.shadedArea?.bSlot) return true;
+  if (graph.tangentLine?.x0Slot) return true;
+  if (graph.points?.some((pt) => pt.xSlot || pt.ySlot)) return true;
+  const escaped = availableLabels.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const regex = new RegExp(`(?<![A-Za-z0-9_])(${escaped.join('|')})(?![A-Za-z0-9_₁₂₃₄₀])`);
+  return graph.curves.some((c) => regex.test(c.expression) || (c.label ? regex.test(c.label) : false));
+}
