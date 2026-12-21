@@ -122,17 +122,46 @@ export type GeometryDimension = '2d' | '3d';
 export type FigureSize = 'sm' | 'md' | 'lg';
 export type FigureAlign = 'left' | 'center';
 
+export type FigureMetricId =
+  | 'area'
+  | 'perimeter'
+  | 'volume'
+  | 'surfaceArea'
+  | 'lateralArea'
+  | 'hypotenuse'
+  | 'arcLength'
+  | 'slantHeight';
+
+export type FigureUnit = '' | 'u' | 'mm' | 'cm' | 'm';
+
+export interface FigureParamConfig {
+  mode: 'fixed' | 'random';
+  min?: number;
+  max?: number;
+  parity?: 'any' | 'even' | 'odd';
+  /** Optional explicit discrete value list (overrides min..max when non-empty; still excludes 1) */
+  allowedValues?: number[];
+}
+
 export interface QuestionFigure {
   id: GeometryFigureId;
   /** Optional custom dimension label overrides keyed by param key (e.g. { b: '12 cm', h: '8 cm' }) */
   labels: Record<string, string>;
+  /** Optional per-parameter fixed/random configuration keyed by param key */
+  paramConfigs?: Record<string, FigureParamConfig>;
+  /** Optional measurement unit applied to random values and computed answers */
+  unit?: FigureUnit;
+  /** Optional formula metric used for automatic multiple-choice evaluation */
+  evaluateMetric?: FigureMetricId;
+  /** Formatting mode for circular figures using π */
+  piMode?: 'decimal' | 'exactPi';
   /** Optional short caption printed under the figure */
   caption?: string;
   size: FigureSize;
   align: FigureAlign;
   /** Whether to draw dimension labels on the figure (default true) */
   showLabels?: boolean;
-  /** Whether to apply subtle geometric shading to faces (default true) */
+  /** Whether to apply subtle geometric shading to faces (default false) */
   shaded?: boolean;
 }
 
@@ -277,6 +306,11 @@ export interface GeneratedQuestion {
   statement: string;
   resolvedExpression: MathNode[];
   figure?: QuestionFigure;
+  /** Present when automatic multiple-choice options were evaluated from the attached figure */
+  evaluatedFigureFormula?: {
+    metricLabel: string;
+    formulaText: string;
+  };
   slotValues: Record<string, number>;
   points: number;
   workSpaceLines: number;

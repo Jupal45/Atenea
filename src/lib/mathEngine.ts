@@ -10,6 +10,7 @@ import type {
   SlotConfig,
 } from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
+import { buildFigureOptions, isFigureEvaluatable, resolveFigureParams } from './geometryEval';
 import { collectSlots, substituteSlots } from './mathAst';
 import {
   createSeededRng,
@@ -1470,6 +1471,14 @@ export function isExpressionEvaluatable(expression: MathNode[]): boolean {
   return false;
 }
 
+/**
+ * Checks whether a question can be automatically evaluated into multiple-choice
+ * options via either its mathematical expression OR its attached 2D/3D figure.
+ */
+export function isQuestionEvaluatable(question: Question): boolean {
+  return isExpressionEvaluatable(question.expression) || isFigureEvaluatable(question.figure);
+}
+
 export function generateSingleQuestion(
   question: Question,
   questionNumber: number,
@@ -1480,14 +1489,21 @@ export function generateSingleQuestion(
   let { values, warning } = solveSlots(question.expression, rng);
   let resolvedExpression = substituteSlots(question.expression, values);
 
-  // Open-ended question mode (only allowed when the expression cannot be evaluated)
+  // Resolve random dimensions on any attached 2D/3D geometric figure
+  const resolvedFig = question.figure ? resolveFigureParams(question.figure, rng) : undefined;
+  const outputFigure = resolvedFig?.figure;
+  if (resolvedFig?.warning) {
+    warning = warning ? `${warning} ${resolvedFig.warning}` : resolvedFig.warning;
+  }
+
+  // Open-ended question mode (only allowed when neither expression nor figure can be evaluated)
   if (question.answerMode === 'open') {
     return {
       questionId: question.id,
       number: questionNumber,
       statement: question.statement,
       resolvedExpression,
-      figure: question.figure,
+      figure: outputFigure,
       slotValues: values,
       points: question.points,
       workSpaceLines: question.workSpaceLines,
@@ -1516,7 +1532,7 @@ export function generateSingleQuestion(
       number: questionNumber,
       statement: question.statement,
       resolvedExpression,
-      figure: question.figure,
+      figure: outputFigure,
       slotValues: values,
       points: question.points,
       workSpaceLines: question.workSpaceLines,
@@ -1532,7 +1548,7 @@ export function generateSingleQuestion(
     };
   }
 
-  // Automatic evaluation mode
+  // Automatic evaluation mode: first try math expression
   let evaluated = evaluateExpression(resolvedExpression);
   // For parametric linear systems, retry random draws if a singular determinant happens
   if (
@@ -1553,6 +1569,55 @@ export function generateSingleQuestion(
       }
     }
   }
+
+  // If no evaluatable math expression, evaluate the attached 2D/3D figure formula!
+  if (!evaluated && outputFigure && resolvedFig) {
+    const figEval = buildFigureOptions(
+      outputFigure,
+      optionCount - 1,
+      rng,
+      resolvedFig.values
+    );
+    if (figEval) {
+      const rawOptions = shuffleWithRng(
+        [
+          { label: figEval.correctLabel, isCorrect: true },
+          ...figEval.distractors.map((d) => ({ label: d, isCorrect: false })),
+        ],
+        rng
+      );
+      const options: GeneratedOption[] = rawOptions.map((item, idx) => ({
+        letter: letters[idx],
+        label: item.label,
+        isCorrect: item.isCorrect,
+      }));
+      const correctOpt = options.find((o) => o.isCorrect)!;
+      return {
+        questionId: question.id,
+        number: questionNumber,
+        statement: question.statement,
+        resolvedExpression,
+        figure: outputFigure,
+        evaluatedFigureFormula: {
+          metricLabel: figEval.metricLabel,
+          formulaText: figEval.formulaText,
+        },
+        slotValues: values,
+        points: question.points,
+        workSpaceLines: question.workSpaceLines,
+        options,
+        correctLetter: correctOpt.letter,
+        correctLabel: figEval.correctLabel,
+        evaluationStatus: 'exact',
+        constraintWarning: warning,
+        teacherNote: question.teacherNote,
+        sectionTitle: question.sectionTitle,
+        stopAfter: question.stopAfter,
+        stopMessage: question.stopMessage,
+      };
+    }
+  }
+
   if (!evaluated) {
     // Gracefully fall back to manual options if defined, else flag uncomputed
     const fallbackOpts: GeneratedOption[] = letters.map((letter) => {
@@ -1569,7 +1634,7 @@ export function generateSingleQuestion(
       number: questionNumber,
       statement: question.statement,
       resolvedExpression,
-      figure: question.figure,
+      figure: outputFigure,
       slotValues: values,
       points: question.points,
       workSpaceLines: question.workSpaceLines,
@@ -1609,7 +1674,7 @@ export function generateSingleQuestion(
     number: questionNumber,
     statement: question.statement,
     resolvedExpression,
-    figure: question.figure,
+    figure: outputFigure,
     slotValues: values,
     points: question.points,
     workSpaceLines: question.workSpaceLines,

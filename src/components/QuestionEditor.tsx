@@ -6,8 +6,9 @@ import { DEFAULT_STOP_MESSAGE } from '../lib/coverStyle';
 import { createDefaultQuestionFigure, getFigureDef } from '../lib/geometryCatalog';
 import { createBlankQuestion } from '../lib/storage';
 import { astToPlainText, collectSlots } from '../lib/mathAst';
-import { generateSingleQuestion, isExpressionEvaluatable } from '../lib/mathEngine';
+import { generateSingleQuestion, isExpressionEvaluatable, isQuestionEvaluatable } from '../lib/mathEngine';
 import { createSeededRng } from '../lib/prng';
+import { GeometryFigureSvg } from './GeometryFigureSvg';
 import { GeometryGalleryModal } from './GeometryGalleryModal';
 import { MathComposer } from './MathComposer';
 import { MathView } from './MathView';
@@ -31,7 +32,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
 
   const canAutoEvaluate = useMemo(() => {
     if (!activeQuestion) return false;
-    return isExpressionEvaluatable(activeQuestion.expression);
+    return isQuestionEvaluatable(activeQuestion);
   }, [activeQuestion]);
 
   const sampleResult = useMemo(() => {
@@ -132,7 +133,10 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
           <ul className="border-t border-[#E4E4E7] divide-y divide-[#E4E4E7]">
             {questions.map((q, idx) => {
               const isSelected = activeQuestion?.id === q.id;
-              const slotCount = collectSlots(q.expression).length;
+              const figRandomCount = q.figure?.paramConfigs
+                ? Object.values(q.figure.paramConfigs).filter((c) => c.mode === 'random').length
+                : 0;
+              const slotCount = collectSlots(q.expression).length + figRandomCount;
               const previewText = q.statement.trim() || astToPlainText(q.expression) || 'Reactivo vacío';
               return (
                 <li
@@ -360,9 +364,16 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
               {activeQuestion.figure && (
                 <QuestionFigureCard
                   figure={activeQuestion.figure}
-                  onChange={(nextFigure) =>
-                    handleUpdate(activeQuestion.id, { figure: nextFigure })
-                  }
+                  onChange={(nextFigure) => {
+                    const patch: Partial<Question> = { figure: nextFigure };
+                    if (
+                      activeQuestion.answerMode === 'open' &&
+                      isQuestionEvaluatable({ ...activeQuestion, figure: nextFigure })
+                    ) {
+                      patch.answerMode = 'auto';
+                    }
+                    handleUpdate(activeQuestion.id, patch);
+                  }}
                   onOpenGallery={() => setFigureGalleryOpen(true)}
                   onRemove={() => handleUpdate(activeQuestion.id, { figure: undefined })}
                 />
@@ -441,9 +452,15 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
               ) : activeQuestion.answerMode === 'auto' && sampleResult ? (
                 <div className="bg-[#FAFAFA] border border-[#E4E4E7] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-xs text-[#71717A]">Ejemplo aleatorio:</span>
-                      <MathView nodes={sampleResult.resolvedExpression} size="sm" />
+                    <div className="flex flex-wrap items-center gap-3 min-w-0">
+                      <span className="text-xs text-[#71717A]">
+                        {sampleResult.evaluatedFigureFormula
+                          ? `Ejemplo aleatorio · ${sampleResult.evaluatedFigureFormula.metricLabel} (${sampleResult.evaluatedFigureFormula.formulaText}):`
+                          : 'Ejemplo aleatorio:'}
+                      </span>
+                      {sampleResult.resolvedExpression.length > 0 && (
+                        <MathView nodes={sampleResult.resolvedExpression} size="sm" />
+                      )}
                     </div>
                     <button
                       type="button"
@@ -453,6 +470,17 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                       Probar otro valor
                     </button>
                   </div>
+
+                  {sampleResult.evaluatedFigureFormula && sampleResult.figure && (
+                    <div className="bg-white border border-[#E4E4E7] p-2.5 flex justify-center">
+                      <div className="w-full max-w-[160px]">
+                        <GeometryFigureSvg
+                          figure={sampleResult.figure}
+                          className="w-full h-auto aspect-[4/3]"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {sampleResult.constraintWarning && (
                     <p className="text-xs text-[#B45309]">{sampleResult.constraintWarning}</p>
@@ -476,7 +504,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                     </div>
                   ) : (
                     <div className="text-xs text-[#52525B] pt-2 border-t border-[#E4E4E7] leading-relaxed">
-                      Esta estructura no se puede evaluar numéricamente de forma automática (por ejemplo, texto fijo o ecuaciones con x e y). Cambia a{' '}
+                      Esta estructura no se puede evaluar numéricamente de forma automática. Escribe valores numéricos o activa medidas aleatorias en la figura, cambia a{' '}
                       <button
                         type="button"
                         onClick={() => handleUpdate(activeQuestion.id, { answerMode: 'manual' })}

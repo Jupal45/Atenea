@@ -297,9 +297,65 @@ export function normalizeQuestionFigure(raw: unknown): QuestionFigure | undefine
   const size: FigureSize =
     obj.size === 'sm' || obj.size === 'md' || obj.size === 'lg' ? obj.size : 'md';
   const align: FigureAlign = obj.align === 'left' || obj.align === 'center' ? obj.align : 'center';
+  const unit =
+    obj.unit === '' ||
+    obj.unit === 'u' ||
+    obj.unit === 'mm' ||
+    obj.unit === 'cm' ||
+    obj.unit === 'm'
+      ? obj.unit
+      : undefined;
+  const validMetrics = new Set([
+    'area',
+    'perimeter',
+    'volume',
+    'surfaceArea',
+    'lateralArea',
+    'hypotenuse',
+    'arcLength',
+    'slantHeight',
+  ]);
+  const evaluateMetric =
+    typeof obj.evaluateMetric === 'string' && validMetrics.has(obj.evaluateMetric)
+      ? (obj.evaluateMetric as QuestionFigure['evaluateMetric'])
+      : undefined;
+  const piMode = obj.piMode === 'exactPi' || obj.piMode === 'decimal' ? obj.piMode : undefined;
+
+  let paramConfigs: QuestionFigure['paramConfigs'];
+  if (obj.paramConfigs && typeof obj.paramConfigs === 'object') {
+    const cleaned: NonNullable<QuestionFigure['paramConfigs']> = {};
+    for (const p of def.params) {
+      const rawCfg = (obj.paramConfigs as Record<string, unknown>)[p.key];
+      if (!rawCfg || typeof rawCfg !== 'object') continue;
+      const rc = rawCfg as Record<string, unknown>;
+      const mode = rc.mode === 'random' ? 'random' : 'fixed';
+      const min = typeof rc.min === 'number' && Number.isFinite(rc.min) ? rc.min : undefined;
+      const max = typeof rc.max === 'number' && Number.isFinite(rc.max) ? rc.max : undefined;
+      const parity =
+        rc.parity === 'even' || rc.parity === 'odd' || rc.parity === 'any'
+          ? rc.parity
+          : undefined;
+      const allowedValues = Array.isArray(rc.allowedValues)
+        ? rc.allowedValues.filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v !== 1)
+        : undefined;
+      cleaned[p.key] = {
+        mode,
+        ...(min !== undefined ? { min } : {}),
+        ...(max !== undefined ? { max } : {}),
+        ...(parity ? { parity } : {}),
+        ...(allowedValues && allowedValues.length > 0 ? { allowedValues } : {}),
+      };
+    }
+    if (Object.keys(cleaned).length > 0) paramConfigs = cleaned;
+  }
+
   return {
     id: obj.id,
     labels,
+    ...(paramConfigs ? { paramConfigs } : {}),
+    ...(unit !== undefined ? { unit } : {}),
+    ...(evaluateMetric ? { evaluateMetric } : {}),
+    ...(piMode ? { piMode } : {}),
     caption: typeof obj.caption === 'string' ? obj.caption : '',
     size,
     align,
