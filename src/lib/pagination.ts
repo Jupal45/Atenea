@@ -68,7 +68,8 @@ export function estimateQuestionHeightMm(
   const charsPerLine = Math.max(36, Math.floor((innerWidthMm - 14) / 1.95));
   const stmtText = q.statement.trim() || 'Resuelve:';
   const stmtLines = Math.max(1, Math.ceil(stmtText.length / charsPerLine));
-  const exprH = q.resolvedExpression.length > 0 ? maxExpressionDepthHeightMm(q.resolvedExpression) + 4 : 0;
+  const hasBodyVisual = Boolean(q.resolvedExpression.length > 0 || q.figure || q.graph);
+  const exprH = q.resolvedExpression.length > 0 ? maxExpressionDepthHeightMm(q.resolvedExpression) + 8 : 0;
   const figureH = getFigureBlockHeightMm(q.figure);
   const graphH = getGraphBlockHeightMm(q.graph);
   const hasSideBySideGraph = Boolean(q.graph && q.resolvedExpression.length > 0);
@@ -77,6 +78,7 @@ export function estimateQuestionHeightMm(
     : exprH + figureH + graphH;
   const isOpen = q.evaluationStatus === 'open';
   const optionsRows = showOptionsOnExam && !isOpen ? Math.ceil(q.options.length / 2) : 0;
+  const preOptionsGap = showOptionsOnExam && !isOpen && hasBodyVisual ? 5 : 0;
   const workH = (q.workSpaceLines || 0) * 6 + (q.workSpaceLines > 0 ? 3 : 0);
 
   return (
@@ -84,6 +86,7 @@ export function estimateQuestionHeightMm(
     6 +
     stmtLines * 5 +
     bodyVisualH +
+    preOptionsGap +
     (isOpen ? 6 : optionsRows * 6 + (optionsRows > 0 ? 3 : 0)) +
     workH +
     7

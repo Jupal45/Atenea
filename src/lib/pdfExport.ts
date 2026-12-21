@@ -1021,15 +1021,20 @@ function drawQuestionsPages(
     const figureH = getFigureBlockHeightMm(q.figure);
     const graphH = getGraphBlockHeightMm(q.graph);
     const hasSideBySideGraph = Boolean(q.graph && mathBox && q.resolvedExpression.length > 0);
-    const exprH = mathBox ? mathBox.ascent + mathBox.descent + 8 : 0;
+    const hasBodyVisual = Boolean(
+      (mathBox && q.resolvedExpression.length > 0) || q.figure || q.graph
+    );
+    const exprH = mathBox ? mathBox.ascent + mathBox.descent + 11.5 : 0;
     const bodyVisualH = hasSideBySideGraph
       ? figureH + Math.max(exprH, graphH)
       : exprH + figureH + graphH;
+    const preOptionsGap = !isOpen && exam.exportSettings.showOptionsOnExam && hasBodyVisual ? 5 : 0;
     const estimatedHeight =
       (hasSectionTitle ? 14 : 0) +
       10 +
       stmtLines.length * 5.2 +
       bodyVisualH +
+      preOptionsGap +
       (isOpen ? 7 : optionsRows * 6.5) +
       q.workSpaceLines * 6.5 +
       8;
@@ -1095,15 +1100,15 @@ function drawQuestionsPages(
       const plotCenterY = y + 1 + graphBox.heightMm / 2;
       const baselineY = plotCenterY - exprTotalH / 2 + fitted.ascent;
       drawMathList(doc, q.resolvedExpression, layout.exprX, baselineY, scaledPt);
-      y += Math.max(graphBox.totalHeightMm + 1, exprTotalH + 5);
+      y += Math.max(graphBox.totalHeightMm + 3, exprTotalH + 7);
     } else {
       if (mathBox && q.resolvedExpression.length > 0) {
         const scaledPt =
           mathBox.width > innerW - 16 ? mathPt * ((innerW - 16) / mathBox.width) : mathPt;
         const fitted = measureMathList(doc, q.resolvedExpression, scaledPt);
-        const baselineY = y + fitted.ascent + 3;
+        const baselineY = y + fitted.ascent + 3.5;
         drawMathList(doc, q.resolvedExpression, margin + 10, baselineY, scaledPt);
-        y = baselineY + fitted.descent + 5.5;
+        y = baselineY + fitted.descent + 7;
       } else {
         y += 3;
       }
@@ -1126,6 +1131,9 @@ function drawQuestionsPages(
       doc.text('Respuesta abierta', margin + 10, y);
       y += 6;
     } else if (exam.exportSettings.showOptionsOnExam) {
+      if (hasBodyVisual) {
+        y += 5;
+      }
       const optColW = (innerW - 10) / 2;
       q.options.forEach((opt, idx) => {
         const col = idx % 2;
