@@ -3,4 +3,4 @@
  * Increméntala en cada actualización (en sincronía con `package.json`) para
  * reflejar claramente la versión activa en la pantalla de contraseña.
  */
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.7.1';
