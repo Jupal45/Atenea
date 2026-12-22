@@ -71,3 +71,19 @@ test('normalizeCoverExtraTexts sanitizes legacy, invalid, and out-of-range extra
   assert.equal(cleaned[1].style.align, 'left');
   assert.equal(cleaned[1].style.bold, false);
 });
+
+test('Serifa typeface is registered cleanly for cover typography and extra texts', async () => {
+  const { getCoverFontOption, fontFamilyCssFor, pdfFontFor } = await import('./coverStyle');
+  const opt = getCoverFontOption('serifa');
+  assert.equal(opt.id, 'serifa');
+  assert.equal(opt.label, 'Serifa');
+  assert.equal(opt.group, 'Clásica (Serif)');
+  assert.ok(fontFamilyCssFor('serifa').includes('Serifa'));
+  assert.equal(pdfFontFor('serifa'), 'times');
+
+  const extra = normalizeCoverExtraTexts([
+    { id: 's1', text: 'Prueba', position: 'header', style: { font: 'serifa', sizePt: 14, align: 'left', bold: true } },
+  ]);
+  assert.equal(extra[0].style.font, 'serifa');
+});
+

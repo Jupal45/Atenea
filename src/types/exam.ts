@@ -271,6 +271,8 @@ export type CoverTextFont =
   | 'merriweather'
   | 'garamond'
   | 'cinzel'
+  | 'serifa'
+  | 'rockwell'
   | 'inter'
   | 'montserrat'
   | 'oswald'
@@ -348,6 +350,56 @@ export interface CoverConfig {
   answerSheetInstructions: string;
 }
 
+export type PdfMathFont = 'serif' | 'sans' | 'mono';
+
+export type PdfSealColorMode = 'auto' | 'exam' | 'custom';
+
+export interface PdfDesignConfig {
+  // Visibility toggles ("qué aparece y qué no")
+  includeCover: boolean;
+  includeBubbleSheet: boolean;
+  showCoverMetadata: boolean;
+  showCoverStudentBox: boolean;
+  showCoverInstructions: boolean;
+  showPageHeader: boolean;
+  showPageFooter: boolean;
+  showUniqueId: boolean;
+  showSectionHeaders: boolean;
+  showQuestionPoints: boolean;
+  showQuestionDivider: boolean;
+  showWorkSpaceLines: boolean;
+
+  // Right-edge semicircular seal
+  showRightEdgeSeal: boolean;
+  sealColorMode: PdfSealColorMode;
+  sealCustomColor: string;
+
+  // Color palette ("color de letra")
+  primaryTextColor: string;
+  secondaryTextColor: string;
+  accentColor: string;
+  mathColor: string;
+  coverTitleColor: string;
+  dividerColor: string;
+
+  // Typography ("tipografías")
+  headingFont: CoverTextFont;
+  bodyFont: CoverTextFont;
+  mathFont: PdfMathFont;
+  chromeFont: CoverTextFont;
+
+  // Sizes, spacing & layout ("tamaños")
+  statementSizePt: number;
+  mathSizePt: number;
+  optionsSizePt: number;
+  sectionTitleSizePt: number;
+  chromeSizePt: number;
+  marginMm: number;
+  questionGapMm: number;
+  optionsGapMm: number;
+  optionsColumns: 1 | 2;
+}
+
 export interface ExportSettings {
   versionCount: number;
   /** Number of individual single-exam PDFs inside each exported ZIP folder */
@@ -365,6 +417,7 @@ export interface Exam {
   cover: CoverConfig;
   questions: Question[];
   exportSettings: ExportSettings;
+  pdfDesign?: PdfDesignConfig;
 }
 
 export interface GeneratedOption {
@@ -420,7 +473,7 @@ export interface SlotPath {
   containerKey: string;
 }
 
-export type WorkspaceTab = 'cover' | 'questions' | 'preview' | 'export' | 'review';
+export type WorkspaceTab = 'cover' | 'questions' | 'design' | 'preview' | 'export' | 'review';
 
 export type DetectedBubbleMark = OptionLetter | 'blank' | 'multiple' | null;
 
@@ -477,6 +530,7 @@ export interface ExamTemplate extends TemplateBase {
   kind: 'exam';
   questions: Question[];
   exportSettings: ExportSettings;
+  pdfDesign?: PdfDesignConfig;
 }
 
 export interface CoverTemplate extends TemplateBase {

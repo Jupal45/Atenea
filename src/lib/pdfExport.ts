@@ -1,6 +1,13 @@
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
-import type { CoverLogo, CoverTextAlign, CoverTextFont, Exam, GeneratedExamVersion } from '../types/exam';
+import type {
+  CoverLogo,
+  CoverTextAlign,
+  CoverTextFont,
+  Exam,
+  GeneratedExamVersion,
+  PdfDesignConfig,
+} from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
 import {
   BUBBLE_SHEET_CONTENT_MARGIN_MM,
@@ -21,9 +28,16 @@ import {
 import { astToPlainText } from './mathAst';
 import { getFigureBlockHeightMm } from './geometryCatalog';
 import { computeGraphWithOperationLayoutMm, getGraphBlockHeightMm } from './graphEngine';
+import {
+  getPdfPageStructure,
+  hexToRgb,
+  mathFontToPdfFamily,
+  normalizePdfDesign,
+  resolveSealColorHex,
+} from './pdfDesign';
 import { drawQuestionFigurePdf } from './pdfGeometry';
 import { drawQuestionGraphAtPdf, drawQuestionGraphPdf } from './pdfGraph';
-import { drawMathList, measureMathList } from './pdfMath';
+import { drawMathList, measureMathList, type PdfMathStyle } from './pdfMath';
 
 const PT_TO_MM = 0.352778;
 
@@ -108,10 +122,21 @@ async function ensureCoverFontsReady(): Promise<void> {
   }
 }
 
+interface CachedRasterBlock {
+  dataUrl: string;
+  imgW: number;
+  imgH: number;
+  padXMm: number;
+  padYMm: number;
+  heightMm: number;
+}
+
+const rasterTextCache = new Map<string, CachedRasterBlock>();
+
 /**
- * Draws a cover text block onto the PDF. Built-in Serif/Sans/Mono use fast vector
- * text; custom Google Fonts are rasterized at high DPI (~320 DPI) so the exported
- * PDF matches the exact typeface chosen by the creator.
+ * Draws a styled text block onto the PDF. Built-in Serif/Sans/Mono use fast vector
+ * text; custom Google Fonts / Serifa are rasterized at high DPI (~300 DPI) with
+ * in-memory caching so both Cover and Questions match the chosen typeface.
  */
 function drawCoverTextBlock(
   doc: jsPDF,
@@ -132,10 +157,34 @@ function drawCoverTextBlock(
   const anchorX =
     align === 'center' ? boxLeft + boxWidth / 2 : align === 'right' ? boxLeft + boxWidth : boxLeft;
 
-  // Rasterize non-native Google Fonts via offscreen canvas for pixel-faithful print output
+  // Rasterize non-native web fonts via offscreen canvas for pixel-faithful print output
   if (!fontOpt.isNativePdf && typeof document !== 'undefined') {
     try {
-      const scale = 4; // Crisp high-DPI print resolution
+      const cacheKey = `${text}|${font}|${sizePt}|${align}|${weight}|${italic ? 1 : 0}|${colorRgb.join(',')}|${boxWidth.toFixed(2)}|${lineHeightFactor}`;
+      const cached = rasterTextCache.get(cacheKey);
+      if (cached) {
+        if (!measureOnly) {
+          const xOff =
+            align === 'center'
+              ? boxLeft + boxWidth / 2 - cached.imgW / 2
+              : align === 'right'
+                ? boxLeft + boxWidth - cached.imgW + cached.padXMm
+                : boxLeft - cached.padXMm;
+          doc.addImage(
+            cached.dataUrl,
+            'PNG',
+            xOff,
+            topY - cached.padYMm,
+            cached.imgW,
+            cached.imgH,
+            undefined,
+            'FAST'
+          );
+        }
+        return cached.heightMm;
+      }
+
+      const scale = sizePt >= 16 ? 4 : 3.5; // Crisp high-DPI print resolution
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
       if (ctx) {
@@ -166,8 +215,9 @@ function drawCoverTextBlock(
           lines.push(cur);
         }
 
+        const totalHeightMm = lines.length * sizePt * PT_TO_MM * lineHeightFactor;
         if (measureOnly) {
-          return lines.length * sizePt * PT_TO_MM * lineHeightFactor;
+          return totalHeightMm;
         }
         const linePx = pxFont * lineHeightFactor;
         const padX = Math.ceil(pxFont * 0.12);
@@ -185,25 +235,41 @@ function drawCoverTextBlock(
           ctx.fillText(ln, tx, padY + idx * linePx);
         });
 
+        const dataUrl = canvas.toDataURL('image/png');
         const imgW = (canvas.width / scale) * PT_TO_MM;
         const imgH = (canvas.height / scale) * PT_TO_MM;
+        const padXMm = (padX / scale) * PT_TO_MM;
+        const padYMm = (padY / scale) * PT_TO_MM;
+
+        if (rasterTextCache.size > 300) {
+          rasterTextCache.clear();
+        }
+        rasterTextCache.set(cacheKey, {
+          dataUrl,
+          imgW,
+          imgH,
+          padXMm,
+          padYMm,
+          heightMm: totalHeightMm,
+        });
+
         const xOff =
           align === 'center'
             ? boxLeft + boxWidth / 2 - imgW / 2
             : align === 'right'
-              ? boxLeft + boxWidth - imgW + (padX / scale) * PT_TO_MM
-              : boxLeft - (padX / scale) * PT_TO_MM;
+              ? boxLeft + boxWidth - imgW + padXMm
+              : boxLeft - padXMm;
         doc.addImage(
-          canvas.toDataURL('image/png'),
+          dataUrl,
           'PNG',
           xOff,
-          topY - (padY / scale) * PT_TO_MM,
+          topY - padYMm,
           imgW,
           imgH,
           undefined,
           'FAST'
         );
-        return lines.length * sizePt * PT_TO_MM * lineHeightFactor;
+        return totalHeightMm;
       }
     } catch {
       // Fall through to native vector font gracefully
@@ -229,6 +295,38 @@ function drawCoverTextBlock(
     doc.text(lines, anchorX, topY + sizePt * PT_TO_MM * 0.78, { align });
   }
   return lines.length * sizePt * PT_TO_MM * lineHeightFactor;
+}
+
+function drawInlineBaselineText(
+  doc: jsPDF,
+  text: string,
+  font: CoverTextFont,
+  sizePt: number,
+  align: CoverTextAlign,
+  weight: 'normal' | 'bold',
+  italic: boolean,
+  colorRgb: [number, number, number],
+  boxLeft: number,
+  boxWidth: number,
+  baselineY: number,
+  lineHeightFactor = 1.32
+): number {
+  const topY = baselineY - sizePt * PT_TO_MM * 0.78;
+  return drawCoverTextBlock(
+    doc,
+    text,
+    font,
+    sizePt,
+    align,
+    weight,
+    italic,
+    colorRgb,
+    boxLeft,
+    boxWidth,
+    topY,
+    lineHeightFactor,
+    false
+  );
 }
 
 function safeFileSlug(title: string): string {
@@ -275,6 +373,37 @@ function getImageFormat(dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' {
   return 'JPEG';
 }
 
+/**
+ * Draws a pure solid-color semicircular seal flush with the right edge of the cover page.
+ * Its fill color comes from either the exam's unique code hash, the exam's
+ * accent color, or a custom user-picked seal color.
+ */
+function drawRightEdgeSeal(
+  doc: jsPDF,
+  exam: Exam,
+  version: GeneratedExamVersion,
+  pageW: number,
+  pageH: number
+) {
+  const design = normalizePdfDesign(exam.pdfDesign);
+  if (!design.showRightEdgeSeal) return;
+
+  const sealHex = resolveSealColorHex(design, version.uniqueCode);
+  const sealRgb = hexToRgb(sealHex, [29, 53, 87]);
+  const cx = pageW;
+  const cy = pageH / 2;
+  const r = 19;
+  const k = 0.5522847498;
+
+  // Pure solid-color filled left-pointing semicircle strictly inside [0..pageW]
+  doc.setFillColor(sealRgb[0], sealRgb[1], sealRgb[2]);
+  doc.moveTo(cx, cy - r);
+  doc.curveTo(cx - r * k, cy - r, cx - r, cy - r * k, cx - r, cy);
+  doc.curveTo(cx - r, cy + r * k, cx - r * k, cy + r, cx, cy + r);
+  doc.lineTo(cx, cy - r);
+  doc.fill();
+}
+
 function drawCoverPage(
   doc: jsPDF,
   exam: Exam,
@@ -285,21 +414,27 @@ function drawCoverPage(
   coverMeta?: { questionCount: number; totalPoints: number }
 ) {
   const { cover } = exam;
+  const design = normalizePdfDesign(exam.pdfDesign);
+  const primaryRgb = hexToRgb(design.primaryTextColor, [24, 24, 27]);
+  const secondaryRgb = hexToRgb(design.secondaryTextColor, [82, 82, 91]);
+  const accentRgb = hexToRgb(design.accentColor, [29, 53, 87]);
+  const coverTitleRgb = hexToRgb(design.coverTitleColor, primaryRgb);
+  const dividerRgb = hexToRgb(design.dividerColor, [228, 228, 231]);
   const margin = 22;
   const innerW = pageW - margin * 2;
 
   // Frame by selected cover style
   if (cover.style === 'academic') {
-    doc.setDrawColor(24, 24, 27);
+    doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
     doc.setLineWidth(0.5);
     doc.rect(12, 12, pageW - 24, pageH - 24);
     doc.setLineWidth(0.18);
     doc.rect(14, 14, pageW - 28, pageH - 28);
   } else if (cover.style === 'editorial') {
-    doc.setFillColor(29, 53, 87);
+    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.rect(0, 0, 10, pageH, 'F');
   } else {
-    doc.setDrawColor(212, 212, 216);
+    doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
     doc.setLineWidth(0.25);
     doc.line(margin, 20, pageW - margin, 20);
   }
@@ -350,7 +485,7 @@ function drawCoverPage(
       item.style.align,
       item.style.bold ? 'bold' : 'normal',
       false,
-      [63, 63, 70],
+      secondaryRgb,
       margin,
       innerW,
       y,
@@ -447,7 +582,7 @@ function drawCoverPage(
     titleStyle.align,
     titleStyle.bold ? 'bold' : 'normal',
     false,
-    [24, 24, 27],
+    coverTitleRgb,
     titleLeft,
     titleWidth,
     y,
@@ -514,7 +649,7 @@ function drawCoverPage(
     titleStyle.align,
     titleStyle.bold ? 'bold' : 'normal',
     false,
-    [24, 24, 27],
+    coverTitleRgb,
     titleLeft,
     titleWidth,
     y + (bandH - titleH) / 2,
@@ -533,7 +668,7 @@ function drawCoverPage(
       subStyle.align,
       subStyle.bold ? 'bold' : 'normal',
       true,
-      [82, 82, 91],
+      secondaryRgb,
       margin,
       innerW,
       y,
@@ -552,7 +687,7 @@ function drawCoverPage(
       instStyle.align,
       instStyle.bold ? 'bold' : 'normal',
       false,
-      [82, 82, 91],
+      secondaryRgb,
       margin,
       innerW,
       y,
@@ -570,7 +705,7 @@ function drawCoverPage(
       item.style.align,
       item.style.bold ? 'bold' : 'normal',
       false,
-      [63, 63, 70],
+      secondaryRgb,
       margin,
       innerW,
       y,
@@ -582,52 +717,54 @@ function drawCoverPage(
   y += 8;
 
   // Exam metadata grid
-  const metaItems: Array<[string, string]> = [];
-  if (cover.author.trim()) metaItems.push(['Docente', cover.author.trim()]);
-  if (cover.duration.trim()) metaItems.push(['Duración', cover.duration.trim()]);
-  const totalPoints =
-    coverMeta?.totalPoints ??
-    exam.questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0);
-  const questionCount = coverMeta?.questionCount ?? exam.questions.length;
-  metaItems.push([
-    'Puntaje total',
-    cover.totalScoreLabel.trim() || `${totalPoints} ${totalPoints === 1 ? 'pt' : 'pts'}`,
-  ]);
-  metaItems.push(['Reactivos', String(questionCount)]);
+  if (design.showCoverMetadata) {
+    const metaItems: Array<[string, string]> = [];
+    if (cover.author.trim()) metaItems.push(['Docente', cover.author.trim()]);
+    if (cover.duration.trim()) metaItems.push(['Duración', cover.duration.trim()]);
+    const totalPoints =
+      coverMeta?.totalPoints ??
+      exam.questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0);
+    const questionCount = coverMeta?.questionCount ?? exam.questions.length;
+    metaItems.push([
+      'Puntaje total',
+      cover.totalScoreLabel.trim() || `${totalPoints} ${totalPoints === 1 ? 'pt' : 'pts'}`,
+    ]);
+    metaItems.push(['Reactivos', String(questionCount)]);
 
-  const colW = innerW / 2;
-  metaItems.forEach(([label, val], idx) => {
-    const col = idx % 2;
-    const row = Math.floor(idx / 2);
-    const mx = margin + col * colW;
-    const my = y + row * 14;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(113, 113, 122);
-    doc.text(label, mx, my);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(24, 24, 27);
-    doc.text(val, mx, my + 5.2, { maxWidth: colW - 8 });
-  });
-  y += Math.ceil(metaItems.length / 2) * 14 + 12;
+    const colW = innerW / 2;
+    metaItems.forEach(([label, val], idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const mx = margin + col * colW;
+      const my = y + row * 14;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+      doc.text(label, mx, my);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+      doc.text(val, mx, my + 5.2, { maxWidth: colW - 8 });
+    });
+    y += Math.ceil(metaItems.length / 2) * 14 + 12;
+  }
 
   // Student fillable fields
   const activeFields = cover.studentFields.filter((f) => f.enabled);
-  if (activeFields.length > 0 && y < pageH - 65) {
-    doc.setDrawColor(228, 228, 231);
+  if (design.showCoverStudentBox && activeFields.length > 0 && y < pageH - 65) {
+    doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
     doc.setLineWidth(0.3);
     const boxH = 12 + activeFields.length * 13;
     doc.rect(margin, y, innerW, boxH);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    doc.setTextColor(82, 82, 91);
+    doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.text('DATOS DEL ESTUDIANTE', margin + 6, y + 7.5);
     activeFields.forEach((field, idx) => {
       const fy = y + 17 + idx * 13;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.setTextColor(82, 82, 91);
+      doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
       doc.text(`${field.label}:`, margin + 6, fy);
       doc.setDrawColor(161, 161, 170);
       doc.setLineWidth(0.25);
@@ -637,7 +774,7 @@ function drawCoverPage(
   }
 
   // Instructions block
-  if (cover.instructions.trim() && y < pageH - 36) {
+  if (design.showCoverInstructions && cover.instructions.trim() && y < pageH - 36) {
     const instrStyle = typo.instructions;
     const instrAnchorX =
       instrStyle.align === 'center'
@@ -647,7 +784,7 @@ function drawCoverPage(
           : margin;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    doc.setTextColor(24, 24, 27);
+    doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.text('INSTRUCCIONES GENERALES', instrAnchorX, y, {
       align: instrStyle.align,
     });
@@ -660,7 +797,7 @@ function drawCoverPage(
       instrStyle.align,
       instrStyle.bold ? 'bold' : 'normal',
       false,
-      [63, 63, 70],
+      primaryRgb,
       margin,
       innerW,
       y,
@@ -679,7 +816,7 @@ function drawCoverPage(
         item.style.align,
         item.style.bold ? 'bold' : 'normal',
         false,
-        [63, 63, 70],
+        secondaryRgb,
         margin,
         innerW,
         0,
@@ -698,7 +835,7 @@ function drawCoverPage(
         item.style.align,
         item.style.bold ? 'bold' : 'normal',
         false,
-        [63, 63, 70],
+        secondaryRgb,
         margin,
         innerW,
         fy,
@@ -708,15 +845,26 @@ function drawCoverPage(
     });
   }
 
-  // Discreet 5-character exam ID code always printed on the cover footer
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(161, 161, 170);
-  doc.text('La hoja de respuestas (alveolos) se encuentra en la página 2.', margin, pageH - 16);
-  doc.setFont('courier', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(113, 113, 122);
-  doc.text(`ID: ${version.uniqueCode} · Atenea`, pageW - margin, pageH - 16, { align: 'right' });
+  // Discreet 5-character exam ID code on the cover footer
+  if (design.showPageFooter) {
+    if (design.includeBubbleSheet) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+      doc.text('La hoja de respuestas (alveolos) se encuentra en la página 2.', margin, pageH - 16);
+    }
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+    doc.text(
+      design.showUniqueId ? `ID: ${version.uniqueCode} · Atenea` : 'Atenea',
+      pageW - margin,
+      pageH - 16,
+      { align: 'right' }
+    );
+  }
+
+  drawRightEdgeSeal(doc, exam, version, pageW, pageH);
 }
 
 function drawBubbleSheetPage(
@@ -725,8 +873,11 @@ function drawBubbleSheetPage(
   version: GeneratedExamVersion,
   pageW: number,
   pageH: number,
-  filledKey = false
+  filledKey = false,
+  pageNumber = 2
 ) {
+  const design = normalizePdfDesign(exam.pdfDesign);
+  const accentRgb = hexToRgb(design.accentColor, [29, 53, 87]);
   const margin = BUBBLE_SHEET_CONTENT_MARGIN_MM;
   const innerW = pageW - margin * 2;
   const optionCount = exam.exportSettings.optionCount;
@@ -770,13 +921,13 @@ function drawBubbleSheetPage(
   doc.text(`ID: ${version.uniqueCode}`, pageW - margin - 16, 33.2, { align: 'center' });
 
   let y = 42;
-  doc.setDrawColor(filledKey ? 29 : 212, filledKey ? 53 : 212, filledKey ? 87 : 216);
+  doc.setDrawColor(filledKey ? accentRgb[0] : 212, filledKey ? accentRgb[1] : 212, filledKey ? accentRgb[2] : 216);
   doc.setLineWidth(0.3);
   doc.rect(margin, y, innerW, 20);
   if (filledKey) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    doc.setTextColor(29, 53, 87);
+    doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.text('CLAVE DE REFERENCIA PARA REVISIÓN AUTOMÁTICA', margin + 4, y + 8);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
@@ -930,7 +1081,7 @@ function drawBubbleSheetPage(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(161, 161, 170);
-  doc.text(filledKey ? 'Clave' : 'Página 2', pageW - margin, pageH - 12, { align: 'right' });
+  doc.text(filledKey ? 'Clave' : `Página ${pageNumber}`, pageW - margin, pageH - 12, { align: 'right' });
 }
 
 function drawQuestionsPages(
@@ -938,32 +1089,97 @@ function drawQuestionsPages(
   exam: Exam,
   version: GeneratedExamVersion,
   pageW: number,
-  pageH: number
+  pageH: number,
+  startPageNum = 3,
+  needsInitialAddPage = true
 ) {
-  const margin = 20;
+  const design = normalizePdfDesign(exam.pdfDesign);
+  const primaryRgb = hexToRgb(design.primaryTextColor, [24, 24, 27]);
+  const secondaryRgb = hexToRgb(design.secondaryTextColor, [82, 82, 91]);
+  const accentRgb = hexToRgb(design.accentColor, [29, 53, 87]);
+  const mathRgb = hexToRgb(design.mathColor, primaryRgb);
+  const dividerRgb = hexToRgb(design.dividerColor, [228, 228, 231]);
+
+  const mathStyle: PdfMathStyle = {
+    font: mathFontToPdfFamily(design.mathFont),
+    colorRgb: mathRgb,
+  };
+
+  const margin = design.marginMm;
   const innerW = pageW - margin * 2;
-  const maxY = pageH - 22;
-  let localPage = 3;
-  let y = 26;
+  const topStartY = design.showPageHeader ? 26 : Math.max(16, design.marginMm);
+  const maxY = pageH - (design.showPageFooter ? 22 : Math.max(14, design.marginMm));
+  let localPage = startPageNum;
+  let y = topStartY;
 
   const drawPageChrome = (pageNum: number) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(113, 113, 122);
-    doc.text(exam.cover.title.trim() || 'Examen', margin, 13, { maxWidth: innerW - 35 });
-    doc.text(`Versión ${version.versionCode}`, pageW - margin, 13, { align: 'right' });
-    doc.setDrawColor(228, 228, 231);
-    doc.setLineWidth(0.25);
-    doc.line(margin, 16, pageW - margin, 16);
+    if (design.showPageHeader) {
+      drawInlineBaselineText(
+        doc,
+        exam.cover.title.trim() || 'Examen',
+        design.chromeFont,
+        design.chromeSizePt,
+        'left',
+        'normal',
+        false,
+        secondaryRgb,
+        margin,
+        Math.max(40, innerW - 35),
+        13,
+        1.2
+      );
+      drawInlineBaselineText(
+        doc,
+        `Versión ${version.versionCode}`,
+        design.chromeFont,
+        design.chromeSizePt,
+        'right',
+        'normal',
+        false,
+        secondaryRgb,
+        pageW - margin - 34,
+        34,
+        13,
+        1.2
+      );
+      doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
+      doc.setLineWidth(0.25);
+      doc.line(margin, 16, pageW - margin, 16);
+    }
 
-    doc.setFont('courier', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(113, 113, 122);
-    doc.text(`Atenea · Versión ${version.versionCode} · ID: ${version.uniqueCode}`, margin, pageH - 11);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(161, 161, 170);
-    doc.text(`Página ${pageNum}`, pageW - margin, pageH - 11, { align: 'right' });
+    if (design.showPageFooter) {
+      const footerLeft = design.showUniqueId
+        ? `Atenea · Versión ${version.versionCode} · ID: ${version.uniqueCode}`
+        : `Atenea · Versión ${version.versionCode}`;
+      drawInlineBaselineText(
+        doc,
+        footerLeft,
+        design.chromeFont,
+        Math.max(6.5, design.chromeSizePt - 0.5),
+        'left',
+        'normal',
+        false,
+        secondaryRgb,
+        margin,
+        Math.max(50, innerW - 30),
+        pageH - 11,
+        1.2
+      );
+      drawInlineBaselineText(
+        doc,
+        `Página ${pageNum}`,
+        design.chromeFont,
+        design.chromeSizePt,
+        'right',
+        'normal',
+        false,
+        secondaryRgb,
+        pageW - margin - 30,
+        30,
+        pageH - 11,
+        1.2
+      );
+    }
   };
 
   const drawStopPage = (pageNum: number, message: string) => {
@@ -975,48 +1191,100 @@ function drawQuestionsPages(
     const boxX = margin + 6;
     const boxY = pageH / 2 - boxH / 2;
 
-    doc.setDrawColor(24, 24, 27);
+    doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
     doc.setLineWidth(0.5);
     doc.rect(boxX, boxY, boxW, boxH);
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(32);
-    doc.setTextColor(24, 24, 27);
-    doc.text('DETÉNGASE', pageW / 2, boxY + 29, { align: 'center' });
+    drawInlineBaselineText(
+      doc,
+      'DETÉNGASE',
+      design.headingFont,
+      32,
+      'center',
+      'bold',
+      false,
+      primaryRgb,
+      boxX,
+      boxW,
+      boxY + 29,
+      1.1
+    );
 
-    doc.setDrawColor(24, 24, 27);
+    doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.setLineWidth(0.5);
     doc.line(pageW / 2 - 20, boxY + 38, pageW / 2 + 20, boxY + 38);
 
-    doc.setFont('times', 'normal');
-    doc.setFontSize(13);
-    doc.setTextColor(63, 63, 70);
-    const msgLines = doc.splitTextToSize(message, boxW - 22);
-    doc.text(msgLines, pageW / 2, boxY + 50, { align: 'center' });
+    drawInlineBaselineText(
+      doc,
+      message,
+      design.bodyFont,
+      13,
+      'center',
+      'normal',
+      false,
+      secondaryRgb,
+      boxX + 11,
+      boxW - 22,
+      boxY + 50,
+      1.3
+    );
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(113, 113, 122);
-    doc.text('Fin de la sección', pageW / 2, pageH - 22, { align: 'center' });
+    drawInlineBaselineText(
+      doc,
+      'Fin de la sección',
+      design.chromeFont,
+      design.chromeSizePt,
+      'center',
+      'normal',
+      false,
+      secondaryRgb,
+      margin,
+      innerW,
+      pageH - 22,
+      1.2
+    );
   };
 
-  doc.addPage();
+  if (needsInitialAddPage) {
+    doc.addPage();
+  }
   drawPageChrome(localPage);
 
+  const stmtLineH = Math.max(4.4, design.statementSizePt * PT_TO_MM * 1.35);
+  const optRowH = Math.max(5.5, design.optionsSizePt * PT_TO_MM * 1.75);
+  const optCols = design.optionsColumns;
+
   version.questions.forEach((q, qIdx) => {
-    const mathPt = 12;
-    const hasSectionTitle = Boolean(q.sectionTitle?.trim());
-    const stmtLines = q.statement.trim()
-      ? doc.splitTextToSize(q.statement.trim(), innerW - 14)
-      : [];
+    const mathPt = design.mathSizePt;
+    const hasSectionTitle = design.showSectionHeaders && Boolean(q.sectionTitle?.trim());
+    const stmtText = q.statement.trim();
+    const stmtMeasureH = stmtText
+      ? drawCoverTextBlock(
+          doc,
+          stmtText,
+          design.bodyFont,
+          design.statementSizePt,
+          'left',
+          'normal',
+          false,
+          primaryRgb,
+          margin + 8,
+          innerW - 14,
+          0,
+          1.35,
+          true
+        )
+      : 0;
     const mathBox =
       q.resolvedExpression.length > 0
-        ? measureMathList(doc, q.resolvedExpression, mathPt)
+        ? measureMathList(doc, q.resolvedExpression, mathPt, mathStyle)
         : null;
     const isOpen = q.evaluationStatus === 'open';
     const optionsRows =
       exam.exportSettings.showOptionsOnExam && !isOpen
-        ? Math.ceil(q.options.length / 2)
+        ? optCols === 1
+          ? q.options.length
+          : Math.ceil(q.options.length / 2)
         : 0;
     const figureH = getFigureBlockHeightMm(q.figure);
     const graphH = getGraphBlockHeightMm(q.graph);
@@ -1028,53 +1296,97 @@ function drawQuestionsPages(
     const bodyVisualH = hasSideBySideGraph
       ? figureH + Math.max(exprH, graphH)
       : exprH + figureH + graphH;
-    const preOptionsGap = !isOpen && exam.exportSettings.showOptionsOnExam && hasBodyVisual ? 5 : 0;
+    const preOptionsGap =
+      !isOpen && exam.exportSettings.showOptionsOnExam && hasBodyVisual ? design.optionsGapMm : 0;
+    const effectiveWorkLines = design.showWorkSpaceLines ? q.workSpaceLines : 0;
     const estimatedHeight =
       (hasSectionTitle ? 14 : 0) +
       10 +
-      stmtLines.length * 5.2 +
+      Math.max(stmtLineH, stmtMeasureH) +
       bodyVisualH +
       preOptionsGap +
-      (isOpen ? 7 : optionsRows * 6.5) +
-      q.workSpaceLines * 6.5 +
-      8;
+      (isOpen ? 7 : optionsRows * optRowH) +
+      effectiveWorkLines * 6.5 +
+      design.questionGapMm;
 
-    if (y + estimatedHeight > maxY && y > 32) {
+    if (y + estimatedHeight > maxY && y > topStartY + 6) {
       doc.addPage();
       localPage += 1;
-      y = 26;
+      y = topStartY;
       drawPageChrome(localPage);
     }
 
     if (hasSectionTitle) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(29, 53, 87);
-      doc.text(q.sectionTitle!.trim().toUpperCase(), margin, y);
-      y += 2.5;
-      doc.setDrawColor(24, 24, 27);
+      const secH = drawInlineBaselineText(
+        doc,
+        q.sectionTitle!.trim().toUpperCase(),
+        design.headingFont,
+        design.sectionTitleSizePt,
+        'left',
+        'bold',
+        false,
+        accentRgb,
+        margin,
+        innerW,
+        y,
+        1.2
+      );
+      y += Math.max(2.5, secH * 0.55);
+      doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
       doc.setLineWidth(0.35);
       doc.line(margin, y, pageW - margin, y);
       y += 8;
     }
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(24, 24, 27);
-    doc.text(`${q.number}.`, margin, y);
+    drawInlineBaselineText(
+      doc,
+      `${q.number}.`,
+      design.headingFont,
+      design.statementSizePt,
+      'left',
+      'bold',
+      false,
+      primaryRgb,
+      margin,
+      10,
+      y,
+      1.2
+    );
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(113, 113, 122);
-    const ptLabel = q.points === 1 ? '1 punto' : `${q.points} puntos`;
-    doc.text(ptLabel, pageW - margin, y, { align: 'right' });
+    if (design.showQuestionPoints) {
+      const ptLabel = q.points === 1 ? '1 punto' : `${q.points} puntos`;
+      drawInlineBaselineText(
+        doc,
+        ptLabel,
+        design.chromeFont,
+        Math.max(7.5, design.statementSizePt - 2.5),
+        'right',
+        'normal',
+        false,
+        secondaryRgb,
+        pageW - margin - 26,
+        26,
+        y,
+        1.2
+      );
+    }
 
-    if (stmtLines.length > 0) {
-      doc.setFont('times', 'normal');
-      doc.setFontSize(11);
-      doc.setTextColor(24, 24, 27);
-      doc.text(stmtLines, margin + 8, y);
-      y += stmtLines.length * 5.2 + 3;
+    if (stmtText) {
+      const usedStmtH = drawInlineBaselineText(
+        doc,
+        stmtText,
+        design.bodyFont,
+        design.statementSizePt,
+        'left',
+        'normal',
+        false,
+        primaryRgb,
+        margin + 8,
+        innerW - (design.showQuestionPoints ? 26 : 10),
+        y,
+        1.35
+      );
+      y += Math.max(stmtLineH, usedStmtH) + 3;
     } else {
       y += 2;
     }
@@ -1095,19 +1407,19 @@ function drawQuestionsPages(
         mathBox.width > layout.exprMaxW
           ? mathPt * (layout.exprMaxW / mathBox.width)
           : mathPt;
-      const fitted = measureMathList(doc, q.resolvedExpression, scaledPt);
+      const fitted = measureMathList(doc, q.resolvedExpression, scaledPt, mathStyle);
       const exprTotalH = fitted.ascent + fitted.descent;
       const plotCenterY = y + 1 + graphBox.heightMm / 2;
       const baselineY = plotCenterY - exprTotalH / 2 + fitted.ascent;
-      drawMathList(doc, q.resolvedExpression, layout.exprX, baselineY, scaledPt);
+      drawMathList(doc, q.resolvedExpression, layout.exprX, baselineY, scaledPt, mathStyle);
       y += Math.max(graphBox.totalHeightMm + 3, exprTotalH + 7);
     } else {
       if (mathBox && q.resolvedExpression.length > 0) {
         const scaledPt =
           mathBox.width > innerW - 16 ? mathPt * ((innerW - 16) / mathBox.width) : mathPt;
-        const fitted = measureMathList(doc, q.resolvedExpression, scaledPt);
+        const fitted = measureMathList(doc, q.resolvedExpression, scaledPt, mathStyle);
         const baselineY = y + fitted.ascent + 3.5;
-        drawMathList(doc, q.resolvedExpression, margin + 10, baselineY, scaledPt);
+        drawMathList(doc, q.resolvedExpression, margin + 10, baselineY, scaledPt, mathStyle);
         y = baselineY + fitted.descent + 7;
       } else {
         y += 3;
@@ -1125,48 +1437,80 @@ function drawQuestionsPages(
     }
 
     if (isOpen) {
-      doc.setFont('times', 'italic');
-      doc.setFontSize(9.5);
-      doc.setTextColor(113, 113, 122);
-      doc.text('Respuesta abierta', margin + 10, y);
+      drawInlineBaselineText(
+        doc,
+        'Respuesta abierta',
+        design.bodyFont,
+        Math.max(8, design.optionsSizePt - 1),
+        'left',
+        'normal',
+        true,
+        secondaryRgb,
+        margin + 10,
+        innerW - 12,
+        y,
+        1.25
+      );
       y += 6;
     } else if (exam.exportSettings.showOptionsOnExam) {
       if (hasBodyVisual) {
-        y += 5;
+        y += design.optionsGapMm;
       }
-      const optColW = (innerW - 10) / 2;
+      const optColW = optCols === 1 ? innerW - 10 : (innerW - 10) / 2;
       q.options.forEach((opt, idx) => {
-        const col = idx % 2;
-        const row = Math.floor(idx / 2);
+        const col = optCols === 1 ? 0 : idx % 2;
+        const row = optCols === 1 ? idx : Math.floor(idx / 2);
         const ox = margin + 10 + col * optColW;
-        const oy = y + row * 6.5;
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(29, 53, 87);
-        doc.text(`${opt.letter})`, ox, oy);
-        doc.setFont('times', 'normal');
-        doc.setFontSize(10.5);
-        doc.setTextColor(24, 24, 27);
+        const oy = y + row * optRowH;
+        drawInlineBaselineText(
+          doc,
+          `${opt.letter})`,
+          design.headingFont,
+          Math.max(7.5, design.optionsSizePt - 1),
+          'left',
+          'bold',
+          false,
+          accentRgb,
+          ox,
+          7,
+          oy,
+          1.2
+        );
         const optText = sanitizePdfText(opt.label);
-        doc.text(optText, ox + 6, oy, { maxWidth: optColW - 10 });
+        drawInlineBaselineText(
+          doc,
+          optText,
+          design.bodyFont,
+          design.optionsSizePt,
+          'left',
+          'normal',
+          false,
+          primaryRgb,
+          ox + 6.5,
+          Math.max(20, optColW - 10),
+          oy,
+          1.25
+        );
       });
-      y += optionsRows * 6.5 + 3;
+      y += optionsRows * optRowH + 3;
     }
 
-    if (q.workSpaceLines > 0) {
-      doc.setDrawColor(232, 232, 235);
-      doc.setLineWidth(0.2);
-      for (let ln = 0; ln < q.workSpaceLines; ln += 1) {
+    if (effectiveWorkLines > 0) {
+      doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
+      doc.setLineWidth(0.22);
+      for (let ln = 0; ln < effectiveWorkLines; ln += 1) {
         y += 6.5;
         doc.line(margin + 8, y, pageW - margin, y);
       }
       y += 5;
     }
 
-    doc.setDrawColor(240, 240, 242);
-    doc.setLineWidth(0.25);
-    doc.line(margin, y, pageW - margin, y);
-    y += 9;
+    if (design.showQuestionDivider) {
+      doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
+      doc.setLineWidth(0.25);
+      doc.line(margin, y, pageW - margin, y);
+    }
+    y += design.questionGapMm;
 
     if (q.stopAfter) {
       localPage += 1;
@@ -1174,7 +1518,7 @@ function drawQuestionsPages(
       if (qIdx < version.questions.length - 1) {
         doc.addPage();
         localPage += 1;
-        y = 26;
+        y = topStartY;
         drawPageChrome(localPage);
       }
     }
@@ -1190,10 +1534,31 @@ function buildSingleExamDoc(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
-  drawCoverPage(doc, exam, version, pageW, pageH, logoDims);
-  doc.addPage();
-  drawBubbleSheetPage(doc, exam, version, pageW, pageH);
-  drawQuestionsPages(doc, exam, version, pageW, pageH);
+  const design = normalizePdfDesign(exam.pdfDesign);
+  const structure = getPdfPageStructure(design);
+
+  let hasFirstPage = false;
+
+  if (design.includeCover) {
+    drawCoverPage(doc, exam, version, pageW, pageH, logoDims);
+    hasFirstPage = true;
+  }
+
+  if (design.includeBubbleSheet && structure.bubbleSheetPageNumber !== null) {
+    if (hasFirstPage) doc.addPage();
+    drawBubbleSheetPage(doc, exam, version, pageW, pageH, false, structure.bubbleSheetPageNumber);
+    hasFirstPage = true;
+  }
+
+  drawQuestionsPages(
+    doc,
+    exam,
+    version,
+    pageW,
+    pageH,
+    structure.questionsStartPageNumber,
+    hasFirstPage
+  );
   return doc;
 }
 
@@ -1241,7 +1606,8 @@ export async function buildCoverPreviewPdfBytes(
   previewCode: string,
   questionCount: number,
   totalPoints: number,
-  paperSize: 'letter' | 'a4' = 'letter'
+  paperSize: 'letter' | 'a4' = 'letter',
+  pdfDesign?: Partial<PdfDesignConfig>
 ): Promise<Uint8Array> {
   await ensureCoverFontsReady();
   const logoDims = await measureLogoDimensions(cover.logos ?? []);
@@ -1263,6 +1629,7 @@ export async function buildCoverPreviewPdfBytes(
       seed: 'PREVW',
       showOptionsOnExam: true,
     },
+    pdfDesign: normalizePdfDesign(pdfDesign),
   };
   const virtualVersion: GeneratedExamVersion = {
     versionIndex: 0,

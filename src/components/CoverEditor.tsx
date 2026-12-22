@@ -11,6 +11,7 @@ import type {
   CoverTextKey,
   CoverTextStyle,
   LogoAlign,
+  PdfDesignConfig,
   Template,
 } from '../types/exam';
 import {
@@ -34,6 +35,7 @@ interface CoverEditorProps {
   totalPoints: number;
   previewCode?: string;
   paperSize?: 'letter' | 'a4';
+  pdfDesign?: PdfDesignConfig;
   availableCoverTemplates?: Template[];
   onApplyCoverTemplate?: (template: Template) => void;
   onSaveCoverTemplate?: () => void;
@@ -62,6 +64,7 @@ export function CoverEditor({
   totalPoints,
   previewCode = 'A7K3M',
   paperSize = 'letter',
+  pdfDesign,
   availableCoverTemplates,
   onApplyCoverTemplate,
   onSaveCoverTemplate,
@@ -81,7 +84,7 @@ export function CoverEditor({
     const delayMs = hasGeneratedRef.current ? 220 : 0;
     const timer = window.setTimeout(() => {
       setGeneratingPdf(true);
-      buildCoverPreviewPdfBytes(cover, previewCode, questionCount, totalPoints, paperSize)
+      buildCoverPreviewPdfBytes(cover, previewCode, questionCount, totalPoints, paperSize, pdfDesign)
         .then((bytes) => {
           if (!cancelled) {
             hasGeneratedRef.current = true;
@@ -100,7 +103,7 @@ export function CoverEditor({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [cover, previewCode, questionCount, totalPoints, paperSize]);
+  }, [cover, previewCode, questionCount, totalPoints, paperSize, pdfDesign]);
 
   const update = <K extends keyof CoverConfig>(key: K, value: CoverConfig[K]) => {
     onChange({ ...cover, [key]: value });

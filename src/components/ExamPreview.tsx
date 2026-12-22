@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { Exam } from '../types/exam';
 import { generateExamVersions } from '../lib/mathEngine';
+import { getPdfPageStructure } from '../lib/pdfDesign';
 import { buildSingleExamPdfBytes } from '../lib/pdfExport';
 import { generateRandomSeed } from '../lib/prng';
 import { PdfPageCanvas } from './PdfPageCanvas';
@@ -24,6 +25,15 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
 
   const versions = useMemo(() => generateExamVersions(exam), [exam]);
   const current = versions[Math.min(selectedIdx, versions.length - 1)] ?? versions[0];
+  const structure = useMemo(() => getPdfPageStructure(exam.pdfDesign), [exam.pdfDesign]);
+
+  useEffect(() => {
+    if (pageView === 'cover' && structure.coverPageNumber === null) {
+      setPageView(structure.bubbleSheetPageNumber !== null ? 'sheet' : 'questions');
+    } else if (pageView === 'sheet' && structure.bubbleSheetPageNumber === null) {
+      setPageView('questions');
+    }
+  }, [pageView, structure]);
 
   const isA4 = exam.exportSettings.paperSize === 'a4';
   const sheetAspectClass = isA4 ? 'aspect-[210/297]' : 'aspect-[8.5/11]';
@@ -79,16 +89,18 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
   }
 
   const sectionLabel =
-    pageView === 'cover'
+    pageView === 'cover' && structure.coverPageNumber !== null
       ? numPages > 0
-        ? `Página 1 de ${numPages}`
-        : 'Página 1'
-      : pageView === 'sheet'
+        ? `Página ${structure.coverPageNumber} de ${numPages}`
+        : `Página ${structure.coverPageNumber}`
+      : pageView === 'sheet' && structure.bubbleSheetPageNumber !== null
         ? numPages > 0
-          ? `Página 2 de ${numPages}`
-          : 'Página 2'
-        : numPages >= 3
-          ? `Páginas 3–${numPages} de ${numPages}`
+          ? `Página ${structure.bubbleSheetPageNumber} de ${numPages}`
+          : `Página ${structure.bubbleSheetPageNumber}`
+        : numPages >= structure.questionsStartPageNumber
+          ? numPages === structure.questionsStartPageNumber
+            ? `Página ${structure.questionsStartPageNumber} de ${numPages}`
+            : `Páginas ${structure.questionsStartPageNumber}–${numPages} de ${numPages}`
           : 'Páginas de preguntas';
 
   return (
@@ -125,9 +137,15 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
         <div className="flex items-center gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
           {(
             [
-              ['cover', '1. Carátula'],
-              ['sheet', '2. Hoja de alveolos'],
-              ['questions', '3. Preguntas'],
+              ...(structure.coverPageNumber !== null
+                ? ([['cover', `${structure.coverPageNumber}. Carátula`]] as Array<[PreviewPage, string]>)
+                : []),
+              ...(structure.bubbleSheetPageNumber !== null
+                ? ([
+                    ['sheet', `${structure.bubbleSheetPageNumber}. Hoja de alveolos`],
+                  ] as Array<[PreviewPage, string]>)
+                : []),
+              ['questions', `${structure.questionsStartPageNumber}. Preguntas`],
             ] as Array<[PreviewPage, string]>
           ).map(([id, label]) => (
             <button
@@ -170,10 +188,10 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
         data-paper-size={exam.exportSettings.paperSize}
         className="w-full max-w-[680px] mx-auto"
       >
-        {pageView === 'cover' && (
+        {pageView === 'cover' && structure.coverPageNumber !== null && (
           <PdfPageCanvas
             pdfBytes={pdfBytes}
-            pageNumber={1}
+            pageNumber={structure.coverPageNumber}
             aspectClass={sheetAspectClass}
             maxRenderWidthPx={760}
             label={`Carátula ${current?.versionCode ?? ''}`}
@@ -181,10 +199,10 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
           />
         )}
 
-        {pageView === 'sheet' && (
+        {pageView === 'sheet' && structure.bubbleSheetPageNumber !== null && (
           <PdfPageCanvas
             pdfBytes={pdfBytes}
-            pageNumber={2}
+            pageNumber={structure.bubbleSheetPageNumber}
             aspectClass={sheetAspectClass}
             maxRenderWidthPx={760}
             label={`Hoja de alveolos ${current?.versionCode ?? ''}`}
@@ -195,7 +213,7 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
         {pageView === 'questions' && (
           <PdfPageCanvas
             pdfBytes={pdfBytes}
-            startPage={3}
+            startPage={structure.questionsStartPageNumber}
             aspectClass={sheetAspectClass}
             maxRenderWidthPx={760}
             label={`Preguntas ${current?.versionCode ?? ''}`}

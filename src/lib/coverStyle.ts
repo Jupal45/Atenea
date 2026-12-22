@@ -58,6 +58,20 @@ export const COVER_FONT_OPTIONS: CoverFontOption[] = [
     pdfFallback: 'times',
   },
   {
+    id: 'serifa',
+    label: 'Serifa',
+    group: 'Clásica (Serif)',
+    cssFamily: '"Serifa", "Serifa BT", "Arvo", Georgia, serif',
+    pdfFallback: 'times',
+  },
+  {
+    id: 'rockwell',
+    label: 'Rockwell',
+    group: 'Clásica (Serif)',
+    cssFamily: '"Rockwell", "Rockwell Nova", "Rokkitt", "Arvo", Georgia, serif',
+    pdfFallback: 'times',
+  },
+  {
     id: 'sans',
     label: 'Plus Jakarta Sans',
     group: 'Moderna (Sans)',

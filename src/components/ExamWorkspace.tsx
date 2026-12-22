@@ -5,6 +5,7 @@ import { generateExamVersions } from '../lib/mathEngine';
 import { applyCoverTemplateToExam } from '../lib/templates';
 import { CoverEditor } from './CoverEditor';
 import { QuestionEditor } from './QuestionEditor';
+import { PdfDesignEditor } from './PdfDesignEditor';
 import { ExamPreview } from './ExamPreview';
 import { ExportPanel } from './ExportPanel';
 import { ReviewPanel } from './ReviewPanel';
@@ -22,6 +23,7 @@ interface ExamWorkspaceProps {
 const TABS: Array<[WorkspaceTab, string]> = [
   ['cover', 'Carátula'],
   ['questions', 'Preguntas'],
+  ['design', 'Diseño PDF'],
   ['preview', 'Vista previa'],
   ['export', 'Exportar'],
   ['review', 'Revisión'],
@@ -93,7 +95,7 @@ export function ExamWorkspace({
 
         <nav
           aria-label="Secciones del examen"
-          className="sm:hidden border-t border-[#F0F0F2] grid grid-cols-5 h-11 overflow-x-auto"
+          className="sm:hidden border-t border-[#F0F0F2] flex items-center gap-1 px-2 h-11 overflow-x-auto"
         >
           {TABS.map(([tabId, label]) => {
             const active = activeTab === tabId;
@@ -103,7 +105,7 @@ export function ExamWorkspace({
                 type="button"
                 onClick={() => setActiveTab(tabId)}
                 aria-current={active ? 'page' : undefined}
-                className={`h-full inline-flex items-center justify-center px-1 text-[11px] border-b-2 transition-colors whitespace-nowrap ${
+                className={`h-full inline-flex items-center justify-center px-2.5 text-xs border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   active
                     ? 'border-[#1D3557] text-[#18181B] font-semibold'
                     : 'border-transparent text-[#52525B]'
@@ -138,6 +140,7 @@ export function ExamWorkspace({
                 totalPoints={totalPoints}
                 previewCode={previewCode}
                 paperSize={exam.exportSettings.paperSize}
+                pdfDesign={exam.pdfDesign}
                 availableCoverTemplates={availableCoverTemplates}
                 onApplyCoverTemplate={
                   availableCoverTemplates
@@ -160,6 +163,18 @@ export function ExamWorkspace({
               questions={exam.questions}
               optionCount={exam.exportSettings.optionCount}
               onChange={(questions) => patchExam({ questions })}
+            />
+          )}
+
+          {activeTab === 'design' && (
+            <PdfDesignEditor
+              exam={exam}
+              onChangeDesign={(pdfDesign) => patchExam({ pdfDesign })}
+              onUpdateExportSettings={(patch) =>
+                patchExam({
+                  exportSettings: { ...exam.exportSettings, ...patch },
+                })
+              }
             />
           )}
 

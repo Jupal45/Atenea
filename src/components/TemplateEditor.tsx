@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import type { Template } from '../types/exam';
+import type { Exam, Template } from '../types/exam';
 import { CoverEditor } from './CoverEditor';
 import { QuestionEditor } from './QuestionEditor';
+import { PdfDesignEditor } from './PdfDesignEditor';
 
 interface TemplateEditorProps {
   template: Template;
@@ -11,7 +12,7 @@ interface TemplateEditorProps {
 }
 
 export function TemplateEditor({ template, onUpdate, onBack }: TemplateEditorProps) {
-  const [activeTab, setActiveTab] = useState<'cover' | 'questions'>('cover');
+  const [activeTab, setActiveTab] = useState<'cover' | 'questions' | 'design'>('cover');
 
   const isExam = template.kind === 'exam';
   const totalPoints = isExam
@@ -66,6 +67,18 @@ export function TemplateEditor({ template, onUpdate, onBack }: TemplateEditorPro
               >
                 Preguntas ({questionCount})
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('design')}
+                aria-current={activeTab === 'design' ? 'page' : undefined}
+                className={`h-full inline-flex items-center text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'design'
+                    ? 'border-[#1D3557] text-[#18181B] font-semibold'
+                    : 'border-transparent text-[#52525B] hover:text-[#18181B]'
+                }`}
+              >
+                Diseño PDF
+              </button>
             </nav>
           )}
 
@@ -82,7 +95,7 @@ export function TemplateEditor({ template, onUpdate, onBack }: TemplateEditorPro
         {isExam && (
           <nav
             aria-label="Secciones de la plantilla"
-            className="sm:hidden border-t border-[#F0F0F2] grid grid-cols-2 h-11"
+            className="sm:hidden border-t border-[#F0F0F2] grid grid-cols-3 h-11"
           >
             <button
               type="button"
@@ -107,6 +120,18 @@ export function TemplateEditor({ template, onUpdate, onBack }: TemplateEditorPro
               }`}
             >
               Preguntas ({questionCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('design')}
+              aria-current={activeTab === 'design' ? 'page' : undefined}
+              className={`h-full inline-flex items-center justify-center text-xs border-b-2 transition-colors whitespace-nowrap ${
+                activeTab === 'design'
+                  ? 'border-[#1D3557] text-[#18181B] font-semibold'
+                  : 'border-transparent text-[#52525B]'
+              }`}
+            >
+              Diseño PDF
             </button>
           </nav>
         )}
@@ -153,6 +178,8 @@ export function TemplateEditor({ template, onUpdate, onBack }: TemplateEditorPro
             cover={template.cover}
             questionCount={questionCount}
             totalPoints={totalPoints}
+            paperSize={isExam ? template.exportSettings.paperSize : 'letter'}
+            pdfDesign={isExam ? template.pdfDesign : undefined}
             onChange={(cover) => patchTemplate({ cover })}
           />
         )}
@@ -165,6 +192,36 @@ export function TemplateEditor({ template, onUpdate, onBack }: TemplateEditorPro
               onUpdate({
                 ...template,
                 questions,
+                updatedAt: new Date().toISOString(),
+              })
+            }
+          />
+        )}
+
+        {isExam && activeTab === 'design' && (
+          <PdfDesignEditor
+            exam={
+              {
+                id: template.id,
+                createdAt: template.createdAt,
+                updatedAt: template.updatedAt,
+                cover: template.cover,
+                questions: template.questions,
+                exportSettings: template.exportSettings,
+                pdfDesign: template.pdfDesign,
+              } satisfies Exam
+            }
+            onChangeDesign={(pdfDesign) =>
+              onUpdate({
+                ...template,
+                pdfDesign,
+                updatedAt: new Date().toISOString(),
+              })
+            }
+            onUpdateExportSettings={(patch) =>
+              onUpdate({
+                ...template,
+                exportSettings: { ...template.exportSettings, ...patch },
                 updatedAt: new Date().toISOString(),
               })
             }

@@ -6,6 +6,7 @@ import {
 } from './coverStyle';
 import { normalizeQuestionFigure } from './geometryCatalog';
 import { normalizeQuestionGraph } from './graphEngine';
+import { createDefaultPdfDesign, normalizePdfDesign } from './pdfDesign';
 import { generateRandomSeed } from './prng';
 
 const GALLERY_STORAGE_KEY = 'apeironite.exams.v1';
@@ -82,6 +83,7 @@ export function createBlankExam(): Exam {
       seed: generateRandomSeed(),
       showOptionsOnExam: true,
     },
+    pdfDesign: createDefaultPdfDesign(),
   };
 }
 
@@ -163,6 +165,7 @@ export function normalizeExam(exam: Exam): Exam {
     },
     questions: Array.isArray(exam.questions) ? exam.questions.map(normalizeQuestion) : [],
     exportSettings: { ...exam.exportSettings, versionCount, examsPerFolder },
+    pdfDesign: normalizePdfDesign(exam.pdfDesign),
   };
 }
 

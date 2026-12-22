@@ -19,6 +19,7 @@ import {
 } from './coverStyle';
 import { createDefaultQuestionFigure } from './geometryCatalog';
 import { deriveGraphSyncFromExpression } from './graphLink';
+import { createDefaultPdfDesign, normalizePdfDesign } from './pdfDesign';
 import { createBlankCover, createBlankExam, createBlankQuestion, normalizeQuestion } from './storage';
 import {
   createDerivativeNode,
@@ -85,6 +86,7 @@ export function normalizeTemplate(raw: Template): Template {
         seed: raw.exportSettings?.seed || generateRandomSeed(),
         showOptionsOnExam: raw.exportSettings?.showOptionsOnExam ?? true,
       },
+      pdfDesign: normalizePdfDesign(raw.pdfDesign),
     };
   }
   return {
@@ -2276,6 +2278,7 @@ export function createBlankTemplate(kind: TemplateKind, name?: string): Template
         seed: generateRandomSeed(),
         showOptionsOnExam: true,
       },
+      pdfDesign: createDefaultPdfDesign(),
     };
   }
   return {
@@ -2310,6 +2313,7 @@ export function createTemplateFromExam(
       cover: coverClone,
       questions: deepClone(exam.questions),
       exportSettings: deepClone(exam.exportSettings),
+      pdfDesign: normalizePdfDesign(exam.pdfDesign),
     };
   }
   return {
@@ -2350,6 +2354,7 @@ export function instantiateExamFromTemplate(template: Template): Exam {
       ...deepClone(template.exportSettings),
       seed: generateRandomSeed(),
     };
+    fresh.pdfDesign = normalizePdfDesign(template.pdfDesign);
   }
 
   return fresh;
