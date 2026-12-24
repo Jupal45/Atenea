@@ -38,7 +38,11 @@ type PreviewSection = 'cover' | 'sheet' | 'questions';
 const SAMPLE_PREVIEW_EXAM_QUESTIONS: Exam['questions'] = [
   {
     id: 'design_sample_1',
-    sectionTitle: 'Sección I · Cálculo y Álgebra',
+    sectionTitle: 'Sección I · Ciencias y Matemáticas',
+    subjectTag: 'Cálculo y Análisis',
+    contextTitle: 'Contexto del ejercicio',
+    contextText:
+      'Las tasas de variación permiten modelar la acumulación neta de magnitudes físicas en un intervalo continuo.',
     statement: 'Resuelve la siguiente integral definida y selecciona la opción correcta:',
     expression: [
       {
@@ -86,9 +90,9 @@ function ColorField({ id, label, value, onChange }: ColorFieldProps) {
   }, [value]);
 
   return (
-    <div className="bg-white border border-[#E4E4E7] p-2.5 flex items-center justify-between gap-2.5">
+    <div className="app-panel p-2.5 flex items-center justify-between gap-2.5">
       <div className="min-w-0">
-        <label htmlFor={id} className="block text-xs font-medium text-[#18181B] truncate">
+        <label htmlFor={id} className="block text-xs font-medium text-[#18181B] dark:text-white truncate">
           {label}
         </label>
         <input
@@ -103,7 +107,7 @@ function ColorField({ id, label, value, onChange }: ColorFieldProps) {
           }}
           onBlur={() => setDraft(value)}
           maxLength={7}
-          className="mt-0.5 w-20 bg-transparent text-[11px] font-mono uppercase text-[#52525B] focus:outline-none focus:text-[#18181B]"
+          className="mt-0.5 w-20 bg-transparent text-[11px] font-mono uppercase text-[#52525B] dark:text-zinc-400 focus:outline-none focus:text-[#18181B] dark:focus:text-white"
         />
       </div>
       <input
@@ -111,7 +115,7 @@ function ColorField({ id, label, value, onChange }: ColorFieldProps) {
         type="color"
         value={value}
         onChange={(e) => onChange(normalizeHexColor(e.target.value, value))}
-        className="w-9 h-8 p-0.5 bg-white border border-[#D4D4D8] cursor-pointer shrink-0"
+        className="w-9 h-8 p-0.5 bg-white dark:bg-[#0C0C0F] rounded-md border border-zinc-300 dark:border-zinc-700 cursor-pointer shrink-0"
       />
     </div>
   );
@@ -139,9 +143,9 @@ function SizeSlider({
   onChange,
 }: SizeSliderProps) {
   return (
-    <div className="bg-white border border-[#E4E4E7] p-3 space-y-1.5">
+    <div className="app-panel p-3 space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <label htmlFor={id} className="font-medium text-[#18181B]">
+        <label htmlFor={id} className="font-medium text-[#18181B] dark:text-white">
           {label}
         </label>
         <div className="inline-flex items-center gap-1 shrink-0">
@@ -158,9 +162,9 @@ function SizeSlider({
                 onChange(Math.max(min, Math.min(max, raw)));
               }
             }}
-            className="w-16 h-7 bg-white border border-[#D4D4D8] px-1.5 text-xs font-mono tabular-nums text-right text-[#18181B]"
+            className="w-16 h-7 app-input px-1.5 text-xs font-mono tabular-nums text-right"
           />
-          <span className="font-mono text-[11px] text-[#71717A]">{unit}</span>
+          <span className="font-mono text-[11px] text-[#52525B] dark:text-zinc-400">{unit}</span>
         </div>
       </div>
       <input
@@ -171,7 +175,7 @@ function SizeSlider({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-[#1D3557]"
+        className="w-full accent-[#1D3557] dark:accent-zinc-300"
       />
     </div>
   );
@@ -197,8 +201,10 @@ function VisibilityToggle({
   return (
     <label
       htmlFor={id}
-      className={`flex items-start gap-2.5 p-2.5 bg-white border border-[#E4E4E7] transition-colors ${
-        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:border-[#D4D4D8]'
+      className={`flex items-start gap-2.5 p-2.5 app-panel transition-colors ${
+        disabled
+          ? 'opacity-50 cursor-not-allowed'
+          : 'cursor-pointer hover:border-[#1D3557]/40 dark:hover:border-zinc-500'
       }`}
     >
       <input
@@ -207,11 +213,11 @@ function VisibilityToggle({
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 accent-[#1D3557]"
+        className="mt-0.5 accent-[#1D3557] dark:accent-zinc-300"
       />
       <span className="min-w-0">
-        <span className="block text-xs font-medium text-[#18181B]">{label}</span>
-        {hint && <span className="block text-[11px] text-[#71717A] mt-0.5">{hint}</span>}
+        <span className="block text-xs font-medium text-[#18181B] dark:text-white">{label}</span>
+        {hint && <span className="block text-[11px] text-[#52525B] dark:text-zinc-400 mt-0.5">{hint}</span>}
       </span>
     </label>
   );
@@ -336,13 +342,13 @@ export function PdfDesignEditor({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
       {/* Left: PDF Design Controls */}
-      <div className="lg:col-span-6 space-y-8">
+      <div className="lg:col-span-6 space-y-8 app-card p-6">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold tracking-tight text-[#18181B]">
+            <h2 className="text-lg font-semibold tracking-tight text-[#18181B] dark:text-white">
               Editor de diseño del PDF
             </h2>
-            <p className="mt-1 text-sm text-[#52525B]">
+            <p className="mt-1 text-sm text-[#52525B] dark:text-zinc-300">
               Personaliza qué elementos aparecen en el examen, colores de texto, tipografías, tamaños y márgenes.
             </p>
           </div>
@@ -352,7 +358,7 @@ export function PdfDesignEditor({
               onChangeDesign(createDefaultPdfDesign());
               onUpdateExportSettings?.({ showOptionsOnExam: true });
             }}
-            className="h-9 px-3 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] hover:text-[#1D3557] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 self-start"
+            className="h-9 px-3 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 hover:text-[#1D3557] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 self-start"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Restablecer diseño</span>
@@ -362,10 +368,10 @@ export function PdfDesignEditor({
         {/* 1. Color Palette & Custom Colors */}
         <section aria-labelledby="design-colors-heading" className="space-y-3">
           <div>
-            <h3 id="design-colors-heading" className="text-sm font-semibold text-[#18181B]">
+            <h3 id="design-colors-heading" className="text-sm font-semibold text-[#18181B] dark:text-white">
               1. Paleta y colores de letra
             </h3>
-            <p className="text-xs text-[#71717A]">
+            <p className="text-xs text-[#52525B] dark:text-zinc-400">
               Elige una paleta editorial o ajusta cada color de forma independiente.
             </p>
           </div>
@@ -379,30 +385,30 @@ export function PdfDesignEditor({
                   type="button"
                   onClick={() => applyPreset(preset.id)}
                   aria-pressed={active}
-                  className={`p-3 text-left bg-white border transition-colors ${
+                  className={`p-3 text-left app-panel transition-colors ${
                     active
-                      ? 'border-[#1D3557] ring-1 ring-[#1D3557]/20'
-                      : 'border-[#E4E4E7] hover:border-[#D4D4D8]'
+                      ? 'border-[#1D3557] dark:border-zinc-400 ring-1 ring-[#1D3557]/30 dark:ring-zinc-400/40'
+                      : 'hover:border-[#1D3557]/35 dark:hover:border-zinc-600'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#18181B]">{preset.name}</span>
+                    <span className="text-xs font-semibold text-[#18181B] dark:text-white">{preset.name}</span>
                     <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
                       <span
-                        className="w-3 h-3 border border-black/15"
+                        className="w-3 h-3 rounded-sm border border-black/15"
                         style={{ backgroundColor: preset.colors.primaryTextColor }}
                       />
                       <span
-                        className="w-3 h-3 border border-black/15"
+                        className="w-3 h-3 rounded-sm border border-black/15"
                         style={{ backgroundColor: preset.colors.accentColor }}
                       />
                       <span
-                        className="w-3 h-3 border border-black/15"
+                        className="w-3 h-3 rounded-sm border border-black/15"
                         style={{ backgroundColor: preset.colors.coverTitleColor }}
                       />
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-[#71717A] leading-snug">
+                  <p className="mt-1 text-[11px] text-[#52525B] dark:text-zinc-400 leading-snug">
                     {preset.description}
                   </p>
                 </button>
@@ -451,21 +457,21 @@ export function PdfDesignEditor({
         </section>
 
         {/* 2. Typefaces */}
-        <section aria-labelledby="design-fonts-heading" className="pt-6 border-t border-[#E4E4E7] space-y-3">
+        <section aria-labelledby="design-fonts-heading" className="pt-6 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
           <div>
-            <h3 id="design-fonts-heading" className="text-sm font-semibold text-[#18181B]">
+            <h3 id="design-fonts-heading" className="text-sm font-semibold text-[#18181B] dark:text-white">
               2. Tipografías del examen
             </h3>
-            <p className="text-xs text-[#71717A]">
+            <p className="text-xs text-[#52525B] dark:text-zinc-400">
               Incluye Serifa, Rockwell y las {COVER_FONT_OPTIONS.length} fuentes del catálogo para títulos, enunciados y encabezados.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="bg-white border border-[#E4E4E7] p-3">
+            <div className="app-panel p-3">
               <label
                 htmlFor="pdf-font-heading"
-                className="block text-xs font-medium text-[#52525B] mb-1.5"
+                className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
               >
                 Títulos, secciones y numeración
               </label>
@@ -474,7 +480,7 @@ export function PdfDesignEditor({
                 value={design.headingFont}
                 onChange={(e) => updateDesign({ headingFont: e.target.value as CoverTextFont })}
                 style={{ fontFamily: fontFamilyCssFor(design.headingFont) }}
-                className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-sm text-[#18181B]"
+                className="w-full h-9 app-input px-2.5 text-sm"
               >
                 {COVER_FONT_GROUPS.map((group) => (
                   <optgroup key={group} label={group}>
@@ -492,10 +498,10 @@ export function PdfDesignEditor({
               </select>
             </div>
 
-            <div className="bg-white border border-[#E4E4E7] p-3">
+            <div className="app-panel p-3">
               <label
                 htmlFor="pdf-font-body"
-                className="block text-xs font-medium text-[#52525B] mb-1.5"
+                className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
               >
                 Enunciados y opciones múltiples
               </label>
@@ -504,7 +510,7 @@ export function PdfDesignEditor({
                 value={design.bodyFont}
                 onChange={(e) => updateDesign({ bodyFont: e.target.value as CoverTextFont })}
                 style={{ fontFamily: fontFamilyCssFor(design.bodyFont) }}
-                className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-sm text-[#18181B]"
+                className="w-full h-9 app-input px-2.5 text-sm"
               >
                 {COVER_FONT_GROUPS.map((group) => (
                   <optgroup key={group} label={group}>
@@ -522,10 +528,10 @@ export function PdfDesignEditor({
               </select>
             </div>
 
-            <div className="bg-white border border-[#E4E4E7] p-3">
+            <div className="app-panel p-3">
               <label
                 htmlFor="pdf-font-chrome"
-                className="block text-xs font-medium text-[#52525B] mb-1.5"
+                className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
               >
                 Encabezado y pie de página
               </label>
@@ -534,7 +540,7 @@ export function PdfDesignEditor({
                 value={design.chromeFont}
                 onChange={(e) => updateDesign({ chromeFont: e.target.value as CoverTextFont })}
                 style={{ fontFamily: fontFamilyCssFor(design.chromeFont) }}
-                className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-sm text-[#18181B]"
+                className="w-full h-9 app-input px-2.5 text-sm"
               >
                 {COVER_FONT_GROUPS.map((group) => (
                   <optgroup key={group} label={group}>
@@ -552,10 +558,10 @@ export function PdfDesignEditor({
               </select>
             </div>
 
-            <div className="bg-white border border-[#E4E4E7] p-3">
+            <div className="app-panel p-3">
               <label
                 htmlFor="pdf-font-math"
-                className="block text-xs font-medium text-[#52525B] mb-1.5"
+                className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
               >
                 Expresiones matemáticas
               </label>
@@ -563,7 +569,7 @@ export function PdfDesignEditor({
                 id="pdf-font-math"
                 value={design.mathFont}
                 onChange={(e) => updateDesign({ mathFont: e.target.value as PdfMathFont })}
-                className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-sm text-[#18181B]"
+                className="w-full h-9 app-input px-2.5 text-sm"
               >
                 {PDF_MATH_FONT_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -576,12 +582,12 @@ export function PdfDesignEditor({
         </section>
 
         {/* 3. Sizes, Margins & Columns */}
-        <section aria-labelledby="design-sizes-heading" className="pt-6 border-t border-[#E4E4E7] space-y-3">
+        <section aria-labelledby="design-sizes-heading" className="pt-6 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
           <div>
-            <h3 id="design-sizes-heading" className="text-sm font-semibold text-[#18181B]">
+            <h3 id="design-sizes-heading" className="text-sm font-semibold text-[#18181B] dark:text-white">
               3. Tamaños, márgenes y distribución
             </h3>
-            <p className="text-xs text-[#71717A]">
+            <p className="text-xs text-[#52525B] dark:text-zinc-400">
               Controla el tamaño tipográfico, aire entre bloques y columnas de respuesta.
             </p>
           </div>
@@ -669,25 +675,25 @@ export function PdfDesignEditor({
             />
           </div>
 
-          <div className="bg-white border border-[#E4E4E7] p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="app-panel p-3 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <span className="block text-xs font-medium text-[#18181B]">
+              <span className="block text-xs font-medium text-[#18181B] dark:text-white">
                 Columnas de opción múltiple
               </span>
-              <span className="text-[11px] text-[#71717A]">
+              <span className="text-[11px] text-[#52525B] dark:text-zinc-400">
                 Usa 1 columna para respuestas largas o gráficas amplias.
               </span>
             </div>
-            <div className="flex items-center gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
+            <div className="flex items-center gap-1 p-1 rounded-lg app-card">
               {([2, 1] as const).map((cols) => (
                 <button
                   key={cols}
                   type="button"
                   onClick={() => updateDesign({ optionsColumns: cols })}
-                  className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                     design.optionsColumns === cols
-                      ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                      : 'text-[#52525B] hover:text-[#18181B]'
+                      ? 'bg-[#1D3557]/10 dark:bg-[#27272A] text-[#18181B] dark:text-white'
+                      : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                   }`}
                 >
                   {cols === 2 ? '2 columnas' : '1 columna'}
@@ -698,18 +704,18 @@ export function PdfDesignEditor({
         </section>
 
         {/* 4. Visibility Toggles */}
-        <section aria-labelledby="design-visibility-heading" className="pt-6 border-t border-[#E4E4E7] space-y-4">
+        <section aria-labelledby="design-visibility-heading" className="pt-6 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
           <div>
-            <h3 id="design-visibility-heading" className="text-sm font-semibold text-[#18181B]">
+            <h3 id="design-visibility-heading" className="text-sm font-semibold text-[#18181B] dark:text-white">
               4. Elementos visibles en el PDF
             </h3>
-            <p className="text-xs text-[#71717A]">
+            <p className="text-xs text-[#52525B] dark:text-zinc-400">
               Activa o desactiva páginas y detalles del examen sin perder tu contenido.
             </p>
           </div>
 
           <div className="space-y-2">
-            <span className="block text-[11px] font-medium text-[#52525B] uppercase tracking-wider">
+            <span className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-400 uppercase tracking-wider">
               Páginas del cuadernillo
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -731,7 +737,7 @@ export function PdfDesignEditor({
           </div>
 
           <div className="space-y-2">
-            <span className="block text-[11px] font-medium text-[#52525B] uppercase tracking-wider">
+            <span className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-400 uppercase tracking-wider">
               Contenido de la carátula
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -770,7 +776,7 @@ export function PdfDesignEditor({
           </div>
 
           <div className="space-y-2">
-            <span className="block text-[11px] font-medium text-[#52525B] uppercase tracking-wider">
+            <span className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-400 uppercase tracking-wider">
               Hojas de preguntas
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -831,21 +837,21 @@ export function PdfDesignEditor({
           </div>
         </section>
 
-        {/* 5. Right-Edge Semicircular Seal */}
-        <section aria-labelledby="design-seal-heading" className="pt-6 border-t border-[#E4E4E7] space-y-3">
+        {/* 5. Discreet Right-Edge Seal (< Half Circle) */}
+        <section aria-labelledby="design-seal-heading" className="pt-6 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
           <div>
-            <h3 id="design-seal-heading" className="text-sm font-semibold text-[#18181B]">
-              5. Sello de medio círculo en borde derecho
+            <h3 id="design-seal-heading" className="text-sm font-semibold text-[#18181B] dark:text-white">
+              5. Sello discreto en borde derecho
             </h3>
-            <p className="text-xs text-[#71717A]">
-              Agrega un sello semicircular de color puro al borde derecho de la carátula.
+            <p className="text-xs text-[#52525B] dark:text-zinc-400">
+              Agrega un arco menor a medio círculo de color puro en el borde derecho superior-medio de la carátula.
             </p>
           </div>
 
           <VisibilityToggle
             id="vis-right-edge-seal"
-            label="Sellar carátula con medio círculo al borde derecho"
-            hint="Aparece únicamente en la carátula; su color depende del código único o del color elegido."
+            label="Sellar carátula con arco discreto al borde derecho"
+            hint="Aparece únicamente en la carátula; es menor a medio círculo y su color varía según el código ID o tu selección."
             checked={design.showRightEdgeSeal}
             onChange={(showRightEdgeSeal) => {
               updateDesign({ showRightEdgeSeal });
@@ -856,15 +862,15 @@ export function PdfDesignEditor({
           />
 
           <div
-            className={`bg-white border border-[#E4E4E7] p-3.5 space-y-3 transition-opacity ${
+            className={`app-panel p-3.5 space-y-3 transition-opacity ${
               design.showRightEdgeSeal ? '' : 'opacity-50 pointer-events-none'
             }`}
           >
             <div>
-              <span className="block text-xs font-medium text-[#18181B] mb-1.5">
+              <span className="block text-xs font-medium text-[#18181B] dark:text-white mb-1.5">
                 Color del sello
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-lg app-card">
                 {(
                   [
                     ['auto', 'Según código ID'],
@@ -878,10 +884,10 @@ export function PdfDesignEditor({
                     disabled={!design.showRightEdgeSeal}
                     onClick={() => updateDesign({ sealColorMode: modeId })}
                     aria-pressed={design.sealColorMode === modeId}
-                    className={`py-1.5 px-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                       design.sealColorMode === modeId
-                        ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                        : 'text-[#52525B] hover:text-[#18181B]'
+                        ? 'bg-[#1D3557]/10 dark:bg-[#27272A] text-[#18181B] dark:text-white'
+                        : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                     }`}
                   >
                     {label}
@@ -891,20 +897,20 @@ export function PdfDesignEditor({
             </div>
 
             {design.sealColorMode === 'auto' && previewVersion && (
-              <div className="flex items-center justify-between gap-3 bg-[#FAFAFA] border border-[#E4E4E7] px-3 py-2">
-                <span className="text-xs text-[#52525B]">
+              <div className="flex items-center justify-between gap-3 app-card px-3 py-2">
+                <span className="text-xs text-[#52525B] dark:text-zinc-300">
                   Cambia automáticamente según el código único de cada examen (vista actual:{' '}
-                  <span className="font-mono font-semibold text-[#18181B]">
+                  <span className="font-mono font-semibold text-[#18181B] dark:text-white">
                     {previewVersion.uniqueCode}
                   </span>
                   ).
                 </span>
                 <span
-                  className="inline-flex items-center gap-1.5 shrink-0 text-[11px] font-mono text-[#18181B]"
+                  className="inline-flex items-center gap-1.5 shrink-0 text-[11px] font-mono text-[#18181B] dark:text-white"
                   aria-label="Color generado para este código"
                 >
                   <span
-                    className="w-4 h-4 border border-black/15"
+                    className="w-4 h-4 rounded-sm border border-black/15"
                     style={{
                       backgroundColor: deriveSealColorFromCode(previewVersion.uniqueCode),
                     }}
@@ -937,11 +943,11 @@ export function PdfDesignEditor({
             )}
 
             {previewVersion && (
-              <div className="flex items-center justify-between text-[11px] text-[#71717A]">
+              <div className="flex items-center justify-between text-[11px] text-[#52525B] dark:text-zinc-400">
                 <span>Color activo en la vista previa:</span>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[#18181B]">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[#18181B] dark:text-white">
                   <span
-                    className="w-3 h-3 border border-black/15"
+                    className="w-3 h-3 rounded-sm border border-black/15"
                     style={{
                       backgroundColor: resolveSealColorHex(design, previewVersion.uniqueCode),
                     }}
@@ -954,18 +960,18 @@ export function PdfDesignEditor({
         </section>
       </div>
 
-      {/* Right: Real Live PDF Preview */}
-      <div className="lg:col-span-6 lg:sticky lg:top-8 space-y-3">
+      {/* Right: Real Live PDF Preview (strictly light paper via PdfPageCanvas) */}
+      <div className="lg:col-span-6 lg:sticky lg:top-24 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
+          <div className="flex items-center gap-1 p-1 rounded-lg app-panel">
             <button
               type="button"
               disabled={!design.includeCover}
               onClick={() => setPreviewSection('cover')}
-              className={`px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 previewSection === 'cover'
-                  ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                  : 'text-[#52525B] hover:text-[#18181B] disabled:opacity-40 disabled:cursor-not-allowed'
+                  ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                  : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed'
               }`}
             >
               Carátula
@@ -974,10 +980,10 @@ export function PdfDesignEditor({
               type="button"
               disabled={!design.includeBubbleSheet}
               onClick={() => setPreviewSection('sheet')}
-              className={`px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 previewSection === 'sheet'
-                  ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                  : 'text-[#52525B] hover:text-[#18181B] disabled:opacity-40 disabled:cursor-not-allowed'
+                  ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                  : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed'
               }`}
             >
               Alveolos
@@ -985,17 +991,17 @@ export function PdfDesignEditor({
             <button
               type="button"
               onClick={() => setPreviewSection('questions')}
-              className={`px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 previewSection === 'questions'
-                  ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                  : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
               }`}
             >
               Preguntas
             </button>
           </div>
 
-          <span className="text-xs font-mono tabular-nums text-[#71717A]">
+          <span className="text-xs font-mono tabular-nums text-[#52525B] dark:text-zinc-300">
             {generating && pdfBytes ? 'Actualizando PDF…' : `${targetPageInfo.label} · ${paperLabel}`}
           </span>
         </div>
@@ -1023,7 +1029,7 @@ export function PdfDesignEditor({
         </div>
 
         {isSampleExam && (
-          <p className="text-[11px] text-center text-[#71717A]">
+          <p className="text-[11px] text-center text-[#52525B] dark:text-zinc-400">
             Mostrando un reactivo ilustrativo mientras agregas preguntas reales en la pestaña Preguntas.
           </p>
         )}

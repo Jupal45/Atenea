@@ -29,6 +29,7 @@ import { astToPlainText } from './mathAst';
 import { getFigureBlockHeightMm } from './geometryCatalog';
 import { computeGraphWithOperationLayoutMm, getGraphBlockHeightMm } from './graphEngine';
 import {
+  computeDiscreetSealGeometry,
   getPdfPageStructure,
   hexToRgb,
   mathFontToPdfFamily,
@@ -154,13 +155,14 @@ function drawCoverTextBlock(
   measureOnly = false
 ): number {
   const fontOpt = getCoverFontOption(font);
+  const trackingEm = fontOpt.letterSpacingEm ?? 0;
   const anchorX =
     align === 'center' ? boxLeft + boxWidth / 2 : align === 'right' ? boxLeft + boxWidth : boxLeft;
 
   // Rasterize non-native web fonts via offscreen canvas for pixel-faithful print output
   if (!fontOpt.isNativePdf && typeof document !== 'undefined') {
     try {
-      const cacheKey = `${text}|${font}|${sizePt}|${align}|${weight}|${italic ? 1 : 0}|${colorRgb.join(',')}|${boxWidth.toFixed(2)}|${lineHeightFactor}`;
+      const cacheKey = `${text}|${font}|${sizePt}|${align}|${weight}|${italic ? 1 : 0}|${colorRgb.join(',')}|${boxWidth.toFixed(2)}|${lineHeightFactor}|${trackingEm}`;
       const cached = rasterTextCache.get(cacheKey);
       if (cached) {
         if (!measureOnly) {
@@ -190,8 +192,43 @@ function drawCoverTextBlock(
       if (ctx) {
         const pxFont = sizePt * scale;
         const maxPxW = (boxWidth / PT_TO_MM) * scale;
+        const trackingPx = pxFont * trackingEm;
         const fontSpec = `${italic ? 'italic ' : ''}${weight} ${pxFont}px ${fontOpt.cssFamily}`;
         ctx.font = fontSpec;
+        const ctxWithSpacing = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+        const hasNativeLetterSpacing = typeof ctxWithSpacing.letterSpacing === 'string';
+        if (hasNativeLetterSpacing && trackingPx !== 0) {
+          ctxWithSpacing.letterSpacing = `${trackingPx.toFixed(2)}px`;
+        }
+
+        const measureTracked = (str: string): number => {
+          if (hasNativeLetterSpacing || trackingPx === 0 || str.length <= 1) {
+            return ctx.measureText(str).width;
+          }
+          let total = 0;
+          for (const ch of str) {
+            total += ctx.measureText(ch).width;
+          }
+          return total + (Array.from(str).length - 1) * trackingPx;
+        };
+
+        const fillTextTracked = (str: string, x: number, yPos: number) => {
+          if (hasNativeLetterSpacing || trackingPx === 0 || str.length <= 1) {
+            ctx.fillText(str, x, yPos);
+            return;
+          }
+          const chars = Array.from(str);
+          const totalW = measureTracked(str);
+          const prevAlign = ctx.textAlign;
+          ctx.textAlign = 'left';
+          let cursorX =
+            prevAlign === 'center' ? x - totalW / 2 : prevAlign === 'right' ? x - totalW : x;
+          for (const ch of chars) {
+            ctx.fillText(ch, cursorX, yPos);
+            cursorX += ctx.measureText(ch).width + trackingPx;
+          }
+          ctx.textAlign = prevAlign;
+        };
 
         // Word-wrap to innerW
         const paragraphs = text.split('\n');
@@ -205,7 +242,7 @@ function drawCoverTextBlock(
           let cur = words[0];
           for (let i = 1; i < words.length; i += 1) {
             const candidate = `${cur} ${words[i]}`;
-            if (ctx.measureText(candidate).width <= maxPxW) {
+            if (measureTracked(candidate) <= maxPxW) {
               cur = candidate;
             } else {
               lines.push(cur);
@@ -226,13 +263,16 @@ function drawCoverTextBlock(
         canvas.height = Math.max(20, Math.ceil(lines.length * linePx) + padY * 2);
 
         ctx.font = fontSpec;
+        if (hasNativeLetterSpacing && trackingPx !== 0) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${trackingPx.toFixed(2)}px`;
+        }
         ctx.fillStyle = `rgb(${colorRgb[0]}, ${colorRgb[1]}, ${colorRgb[2]})`;
         ctx.textBaseline = 'top';
         ctx.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
         const tx =
           align === 'center' ? canvas.width / 2 : align === 'right' ? canvas.width - padX : padX;
         lines.forEach((ln, idx) => {
-          ctx.fillText(ln, tx, padY + idx * linePx);
+          fillTextTracked(ln, tx, padY + idx * linePx);
         });
 
         const dataUrl = canvas.toDataURL('image/png');
@@ -292,7 +332,10 @@ function drawCoverTextBlock(
   doc.setTextColor(colorRgb[0], colorRgb[1], colorRgb[2]);
   const lines = doc.splitTextToSize(text, boxWidth);
   if (!measureOnly) {
-    doc.text(lines, anchorX, topY + sizePt * PT_TO_MM * 0.78, { align });
+    doc.text(lines, anchorX, topY + sizePt * PT_TO_MM * 0.78, {
+      align,
+      ...(trackingEm !== 0 ? { charSpace: sizePt * trackingEm * PT_TO_MM } : {}),
+    });
   }
   return lines.length * sizePt * PT_TO_MM * lineHeightFactor;
 }
@@ -309,7 +352,8 @@ function drawInlineBaselineText(
   boxLeft: number,
   boxWidth: number,
   baselineY: number,
-  lineHeightFactor = 1.32
+  lineHeightFactor = 1.32,
+  measureOnly = false
 ): number {
   const topY = baselineY - sizePt * PT_TO_MM * 0.78;
   return drawCoverTextBlock(
@@ -325,7 +369,7 @@ function drawInlineBaselineText(
     boxWidth,
     topY,
     lineHeightFactor,
-    false
+    measureOnly
   );
 }
 
@@ -390,17 +434,14 @@ function drawRightEdgeSeal(
 
   const sealHex = resolveSealColorHex(design, version.uniqueCode);
   const sealRgb = hexToRgb(sealHex, [29, 53, 87]);
-  const cx = pageW;
-  const cy = pageH / 2;
-  const r = 19;
-  const k = 0.5522847498;
+  const g = computeDiscreetSealGeometry(pageW, pageH);
 
-  // Pure solid-color filled left-pointing semicircle strictly inside [0..pageW]
+  // Pure solid-color filled circular-segment seal (< 180° arc, zero white)
   doc.setFillColor(sealRgb[0], sealRgb[1], sealRgb[2]);
-  doc.moveTo(cx, cy - r);
-  doc.curveTo(cx - r * k, cy - r, cx - r, cy - r * k, cx - r, cy);
-  doc.curveTo(cx - r, cy + r * k, cx - r * k, cy + r, cx, cy + r);
-  doc.lineTo(cx, cy - r);
+  doc.moveTo(g.p0.x, g.p0.y);
+  doc.curveTo(g.c1.x, g.c1.y, g.c2.x, g.c2.y, g.p1.x, g.p1.y);
+  doc.curveTo(g.c3.x, g.c3.y, g.c4.x, g.c4.y, g.p2.x, g.p2.y);
+  doc.lineTo(g.p0.x, g.p0.y);
   doc.fill();
 }
 
@@ -423,23 +464,197 @@ function drawCoverPage(
   const margin = 22;
   const innerW = pageW - margin * 2;
 
-  // Frame by selected cover style
-  if (cover.style === 'academic') {
-    doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.setLineWidth(0.5);
-    doc.rect(12, 12, pageW - 24, pageH - 24);
-    doc.setLineWidth(0.18);
-    doc.rect(14, 14, pageW - 28, pageH - 28);
-  } else if (cover.style === 'editorial') {
-    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
-    doc.rect(0, 0, 10, pageH, 'F');
-  } else {
-    doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
-    doc.setLineWidth(0.25);
-    doc.line(margin, 20, pageW - margin, 20);
+  const logos = cover.logos ?? [];
+  const topLeftLogos = logos.filter((l) => l.align === 'top-left');
+  const topRightLogos = logos.filter((l) => l.align === 'top-right');
+  const bottomLeftLogos = logos.filter((l) => l.align === 'bottom-left');
+  const bottomRightLogos = logos.filter((l) => l.align === 'bottom-right');
+  const leftLogos = logos.filter((l) => l.align === 'left');
+  const centerLogos = logos.filter((l) => l.align === 'center');
+  const rightLogos = logos.filter((l) => l.align === 'right');
+
+  const cornerGap = 3.5;
+  const cornerLeftX = cover.style === 'academic' ? 16 : cover.style === 'editorial' ? 12 : 10;
+  const cornerRightX = cover.style === 'academic' ? pageW - 16 : pageW - 10;
+  const cornerTopY = cover.style === 'academic' ? 16 : 9;
+  const cornerBottomY = cover.style === 'academic' ? pageH - 16 : pageH - 9;
+
+  const sizeCornerGroup = (list: CoverLogo[]) => {
+    if (list.length === 0) return [] as Array<{ logo: CoverLogo; w: number; h: number }>;
+    const maxGroupW = innerW * 0.46;
+    const totalGap = Math.max(0, list.length - 1) * cornerGap;
+    const perLogoMaxW = list.length === 1 ? maxGroupW : Math.max(12, (maxGroupW - totalGap) / list.length);
+    return list.map((logo) => {
+      const d = logoDims[logo.id];
+      const ratio = d ? d.widthPx / d.heightPx : logo.aspectRatio ?? 1;
+      const box = computeLogoBoxMm(logo.sizeMm, ratio, perLogoMaxW);
+      return { logo, w: box.widthMm, h: box.heightMm };
+    });
+  };
+
+  const topLeftSized = sizeCornerGroup(topLeftLogos);
+  const topRightSized = sizeCornerGroup(topRightLogos);
+  const bottomLeftSized = sizeCornerGroup(bottomLeftLogos);
+  const bottomRightSized = sizeCornerGroup(bottomRightLogos);
+
+  let topLeftRightX = margin;
+  let topLeftBottomY = 0;
+  let topLeftMaxH = 0;
+  if (topLeftSized.length > 0) {
+    let tx = cornerLeftX;
+    topLeftSized.forEach(({ logo, w, h }) => {
+      try {
+        doc.addImage(
+          logo.dataUrl,
+          getImageFormat(logo.dataUrl),
+          tx,
+          cornerTopY,
+          w,
+          h,
+          undefined,
+          'FAST'
+        );
+      } catch {
+        // Skip corrupt image gracefully
+      }
+      tx += w + cornerGap;
+      topLeftMaxH = Math.max(topLeftMaxH, h);
+    });
+    topLeftRightX = tx - cornerGap;
+    topLeftBottomY = cornerTopY + topLeftMaxH;
   }
 
-  let y = 24;
+  let topRightLeftX = pageW - margin;
+  let topRightBottomY = 0;
+  let topRightMaxH = 0;
+  if (topRightSized.length > 0) {
+    const groupW =
+      topRightSized.reduce((acc, item) => acc + item.w, 0) +
+      Math.max(0, topRightSized.length - 1) * cornerGap;
+    let tx = cornerRightX - groupW;
+    topRightLeftX = tx;
+    topRightSized.forEach(({ logo, w, h }) => {
+      try {
+        doc.addImage(
+          logo.dataUrl,
+          getImageFormat(logo.dataUrl),
+          tx,
+          cornerTopY,
+          w,
+          h,
+          undefined,
+          'FAST'
+        );
+      } catch {
+        // Skip corrupt image gracefully
+      }
+      tx += w + cornerGap;
+      topRightMaxH = Math.max(topRightMaxH, h);
+    });
+    topRightBottomY = cornerTopY + topRightMaxH;
+  }
+
+  let bottomLeftRightX = margin;
+  let bottomLeftTopY = pageH;
+  if (bottomLeftSized.length > 0) {
+    let bx = cornerLeftX;
+    bottomLeftSized.forEach(({ logo, w, h }) => {
+      try {
+        doc.addImage(
+          logo.dataUrl,
+          getImageFormat(logo.dataUrl),
+          bx,
+          cornerBottomY - h,
+          w,
+          h,
+          undefined,
+          'FAST'
+        );
+      } catch {
+        // Skip corrupt image gracefully
+      }
+      bx += w + cornerGap;
+      bottomLeftTopY = Math.min(bottomLeftTopY, cornerBottomY - h);
+    });
+    bottomLeftRightX = bx - cornerGap;
+  }
+
+  let bottomRightLeftX = pageW - margin;
+  let bottomRightTopY = pageH;
+  if (bottomRightSized.length > 0) {
+    const groupW =
+      bottomRightSized.reduce((acc, item) => acc + item.w, 0) +
+      Math.max(0, bottomRightSized.length - 1) * cornerGap;
+    let bx = cornerRightX - groupW;
+    bottomRightLeftX = bx;
+    bottomRightSized.forEach(({ logo, w, h }) => {
+      try {
+        doc.addImage(
+          logo.dataUrl,
+          getImageFormat(logo.dataUrl),
+          bx,
+          cornerBottomY - h,
+          w,
+          h,
+          undefined,
+          'FAST'
+        );
+      } catch {
+        // Skip corrupt image gracefully
+      }
+      bx += w + cornerGap;
+      bottomRightTopY = Math.min(bottomRightTopY, cornerBottomY - h);
+    });
+  }
+
+  // Frame by selected cover style
+  if (cover.style === 'academic') {
+    doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.setLineWidth(0.55);
+    doc.rect(11, 11, pageW - 22, pageH - 22);
+    doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
+    doc.setLineWidth(0.25);
+    doc.rect(13.5, 13.5, pageW - 27, pageH - 27);
+    // Subtle centered diamond crest rule near top edge
+    const midX = pageW / 2;
+    doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.setLineWidth(0.35);
+    doc.line(midX - 24, 17, midX - 3, 17);
+    doc.line(midX + 3, 17, midX + 24, 17);
+    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.triangle(midX, 15.8, midX + 1.4, 17, midX, 18.2, 'F');
+    doc.triangle(midX, 15.8, midX - 1.4, 17, midX, 18.2, 'F');
+  } else if (cover.style === 'editorial') {
+    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.rect(0, 0, 6.5, pageH, 'F');
+    doc.setFillColor(
+      Math.min(255, Math.round(accentRgb[0] * 0.45 + 255 * 0.55)),
+      Math.min(255, Math.round(accentRgb[1] * 0.45 + 255 * 0.55)),
+      Math.min(255, Math.round(accentRgb[2] * 0.45 + 255 * 0.55))
+    );
+    doc.rect(7.6, 0, 1.1, pageH, 'F');
+  } else {
+    // Clean minimalist top divider line without the blue accent bar
+    doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
+    doc.setLineWidth(0.25);
+    if (topLeftSized.length > 0 || topRightSized.length > 0) {
+      const ruleY = Math.max(18.55, cornerTopY + Math.max(topLeftMaxH, topRightMaxH) / 2);
+      const ruleStartX = topLeftSized.length > 0 ? Math.max(margin, topLeftRightX + 4) : margin;
+      const ruleEndX =
+        topRightSized.length > 0 ? Math.min(pageW - margin, topRightLeftX - 4) : pageW - margin;
+      if (ruleEndX - ruleStartX >= 12) {
+        doc.line(ruleStartX, ruleY, ruleEndX, ruleY);
+      }
+    } else {
+      doc.line(margin, 18.55, pageW - margin, 18.55);
+    }
+  }
+
+  let y = cover.style === 'academic' ? 25 : 24;
+  const topCornerBottomY = Math.max(topLeftBottomY, topRightBottomY);
+  if (topCornerBottomY > 0) {
+    y = Math.max(y, topCornerBottomY + 5);
+  }
 
   const typo = mergeCoverTypography(cover.typography);
   const extraTexts = normalizeCoverExtraTexts(cover.extraTexts);
@@ -448,11 +663,6 @@ function drawCoverPage(
     (t) => t.position === 'after-institution' && t.text.trim()
   );
   const footerExtras = extraTexts.filter((t) => t.position === 'footer' && t.text.trim());
-
-  const logos = cover.logos ?? [];
-  const leftLogos = logos.filter((l) => l.align === 'left');
-  const centerLogos = logos.filter((l) => l.align === 'center');
-  const rightLogos = logos.filter((l) => l.align === 'right');
 
   const drawVersionBadgeAt = (bx: number, by: number, bw: number, bh: number) => {
     doc.setDrawColor(24, 24, 27);
@@ -573,7 +783,7 @@ function drawCoverPage(
   }
 
   const titleStyle = typo.title;
-  const titleText = cover.title.trim() || 'Examen de matemáticas';
+  const titleText = cover.title.trim() || 'Evaluación académica';
   const titleH = drawCoverTextBlock(
     doc,
     titleText,
@@ -714,54 +924,69 @@ function drawCoverPage(
     y += h + 2;
   }
 
-  y += 8;
+  if (cover.style === 'editorial') {
+    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.rect(margin, y + 2, 24, 0.85, 'F');
+    y += 8;
+  } else {
+    doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
+    doc.setLineWidth(0.25);
+    doc.line(margin, y + 2.5, pageW - margin, y + 2.5);
+    y += 8;
+  }
 
   // Exam metadata grid
   if (design.showCoverMetadata) {
     const metaItems: Array<[string, string]> = [];
-    if (cover.author.trim()) metaItems.push(['Docente', cover.author.trim()]);
-    if (cover.duration.trim()) metaItems.push(['Duración', cover.duration.trim()]);
+    if (cover.author.trim()) metaItems.push(['DOCENTE', cover.author.trim()]);
+    if (cover.duration.trim()) metaItems.push(['DURACIÓN', cover.duration.trim()]);
     const totalPoints =
       coverMeta?.totalPoints ??
       exam.questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0);
     const questionCount = coverMeta?.questionCount ?? exam.questions.length;
     metaItems.push([
-      'Puntaje total',
+      'PUNTAJE TOTAL',
       cover.totalScoreLabel.trim() || `${totalPoints} ${totalPoints === 1 ? 'pt' : 'pts'}`,
     ]);
-    metaItems.push(['Reactivos', String(questionCount)]);
+    metaItems.push(['REACTIVOS', String(questionCount)]);
 
     const colW = innerW / 2;
     metaItems.forEach(([label, val], idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const mx = margin + col * colW;
-      const my = y + row * 14;
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
-      doc.text(label, mx, my);
+      const my = y + row * 13.5;
+      doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+      doc.rect(mx, my - 2.3, 0.8, 7.6, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
+      doc.setFontSize(7.2);
+      doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+      doc.text(label, mx + 2.6, my);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.8);
       doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-      doc.text(val, mx, my + 5.2, { maxWidth: colW - 8 });
+      doc.text(val, mx + 2.6, my + 5, { maxWidth: colW - 10 });
     });
-    y += Math.ceil(metaItems.length / 2) * 14 + 12;
+    y += Math.ceil(metaItems.length / 2) * 13.5 + 10;
   }
 
   // Student fillable fields
   const activeFields = cover.studentFields.filter((f) => f.enabled);
   if (design.showCoverStudentBox && activeFields.length > 0 && y < pageH - 65) {
+    const boxH = 13 + activeFields.length * 13;
+    doc.setFillColor(246, 247, 250);
+    doc.rect(margin, y, innerW, 10, 'F');
+    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.rect(margin, y, 1.4, 10, 'F');
     doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
     doc.setLineWidth(0.3);
-    const boxH = 12 + activeFields.length * 13;
     doc.rect(margin, y, innerW, boxH);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
-    doc.text('DATOS DEL ESTUDIANTE', margin + 6, y + 7.5);
+    doc.text('DATOS DEL ESTUDIANTE', margin + 5.5, y + 6.6);
     activeFields.forEach((field, idx) => {
-      const fy = y + 17 + idx * 13;
+      const fy = y + 18 + idx * 13;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
@@ -770,7 +995,7 @@ function drawCoverPage(
       doc.setLineWidth(0.25);
       doc.line(margin + 46, fy + 0.5, pageW - margin - 6, fy + 0.5);
     });
-    y += boxH + 14;
+    y += boxH + 13;
   }
 
   // Instructions block
@@ -805,7 +1030,10 @@ function drawCoverPage(
     );
   }
 
-  // Optional footer extra texts stacked cleanly above the discreet footer row
+  const hasBottomCorner = bottomLeftSized.length > 0 || bottomRightSized.length > 0;
+  const bottomCornerTopY = Math.min(bottomLeftTopY, bottomRightTopY);
+
+  // Optional footer extra texts stacked cleanly above the discreet footer row (and bottom corner logos)
   if (footerExtras.length > 0) {
     const heights = footerExtras.map((item) =>
       drawCoverTextBlock(
@@ -825,7 +1053,10 @@ function drawCoverPage(
       )
     );
     const totalH = heights.reduce((acc, h) => acc + h, 0) + Math.max(0, heights.length - 1) * 2;
-    let fy = pageH - 22 - totalH;
+    const footerBottomAnchor = hasBottomCorner
+      ? Math.min(pageH - 22, bottomCornerTopY - 4)
+      : pageH - 22;
+    let fy = footerBottomAnchor - totalH;
     footerExtras.forEach((item, idx) => {
       drawCoverTextBlock(
         doc,
@@ -847,21 +1078,49 @@ function drawCoverPage(
 
   // Discreet 5-character exam ID code on the cover footer
   if (design.showPageFooter) {
+    const footerY = hasBottomCorner
+      ? cover.style === 'academic'
+        ? pageH - 16
+        : pageH - 12
+      : pageH - 16;
+    const idRightX = bottomRightSized.length > 0 ? bottomRightLeftX - 4 : pageW - margin;
+    const idText = design.showUniqueId ? `ID: ${version.uniqueCode} · Atenea` : 'Atenea';
+    const noteX = bottomLeftSized.length > 0 ? bottomLeftRightX + 4 : margin;
+    const noteLimitRight = bottomRightSized.length > 0 ? idRightX - 30 : pageW - margin - 34;
+
     if (design.includeBubbleSheet) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
-      doc.text('La hoja de respuestas (alveolos) se encuentra en la página 2.', margin, pageH - 16);
+      if (hasBottomCorner) {
+        if (noteLimitRight - noteX >= 40) {
+          doc.text(
+            'La hoja de respuestas (alveolos) se encuentra en la página 2.',
+            noteX,
+            footerY,
+            { maxWidth: Math.max(40, noteLimitRight - noteX) }
+          );
+        } else {
+          doc.text(
+            'La hoja de respuestas (alveolos) se encuentra en la página 2.',
+            margin,
+            Math.min(pageH - 16, bottomCornerTopY - 4)
+          );
+        }
+      } else {
+        doc.text('La hoja de respuestas (alveolos) se encuentra en la página 2.', margin, pageH - 16);
+      }
     }
     doc.setFont('courier', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
-    doc.text(
-      design.showUniqueId ? `ID: ${version.uniqueCode} · Atenea` : 'Atenea',
-      pageW - margin,
-      pageH - 16,
-      { align: 'right' }
-    );
+    if (bottomRightSized.length > 0 && idRightX < margin + 36) {
+      doc.text(idText, pageW - margin, Math.min(pageH - 16, bottomRightTopY - 4), {
+        align: 'right',
+      });
+    } else {
+      doc.text(idText, idRightX, footerY, { align: 'right' });
+    }
   }
 
   drawRightEdgeSeal(doc, exam, version, pageW, pageH);
@@ -900,7 +1159,7 @@ function drawBubbleSheetPage(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(82, 82, 91);
-  doc.text(exam.cover.title.trim() || 'Examen de matemáticas', margin, 32.5, {
+  doc.text(exam.cover.title.trim() || 'Evaluación académica', margin, 32.5, {
     maxWidth: innerW - 36,
   });
 
@@ -1043,7 +1302,11 @@ function drawBubbleSheetPage(
       doc.setTextColor(113, 113, 122);
       doc.text('Abierta', midX, ry + layout.numFontPt * 0.1, { align: 'center' });
     } else {
-      letters.forEach((letter, li) => {
+      const rowOptCount =
+        qItem?.options && qItem.options.length >= 2 && qItem.options.length < optionCount
+          ? qItem.options.length
+          : optionCount;
+      letters.slice(0, rowOptCount).forEach((letter, li) => {
         const bx = cx + layout.numOffset + li * layout.spacing;
         const isCorrectFilled = filledKey && qItem?.correctLetter === letter;
         if (isCorrectFilled) {
@@ -1257,6 +1520,50 @@ function drawQuestionsPages(
   version.questions.forEach((q, qIdx) => {
     const mathPt = design.mathSizePt;
     const hasSectionTitle = design.showSectionHeaders && Boolean(q.sectionTitle?.trim());
+    const hasSubjectTag = Boolean(q.subjectTag?.trim());
+    const ctxTitle = q.contextTitle?.trim() || '';
+    const ctxBody = q.contextText?.trim() || '';
+    const hasContext = Boolean(ctxTitle || ctxBody);
+    const ctxFontPt = Math.max(8.5, design.statementSizePt - 0.8);
+    const ctxInnerW = Math.max(50, innerW - 18);
+    const ctxTitleH = ctxTitle
+      ? drawCoverTextBlock(
+          doc,
+          ctxTitle,
+          design.headingFont,
+          Math.max(8, ctxFontPt - 0.5),
+          'left',
+          'bold',
+          false,
+          accentRgb,
+          margin + 12,
+          ctxInnerW,
+          0,
+          1.28,
+          true
+        )
+      : 0;
+    const ctxBodyH = ctxBody
+      ? drawCoverTextBlock(
+          doc,
+          ctxBody,
+          design.bodyFont,
+          ctxFontPt,
+          'left',
+          'normal',
+          false,
+          primaryRgb,
+          margin + 12,
+          ctxInnerW,
+          0,
+          1.38,
+          true
+        )
+      : 0;
+    const ctxBoxH = hasContext
+      ? 7 + (ctxTitle ? ctxTitleH + 1.5 : 0) + ctxBodyH
+      : 0;
+
     const stmtText = q.statement.trim();
     const stmtMeasureH = stmtText
       ? drawCoverTextBlock(
@@ -1280,11 +1587,68 @@ function drawQuestionsPages(
         ? measureMathList(doc, q.resolvedExpression, mathPt, mathStyle)
         : null;
     const isOpen = q.evaluationStatus === 'open';
+    const optColW = optCols === 1 ? innerW - 10 : (innerW - 10) / 2;
+    const optTextBoxW = Math.max(20, optColW - 10);
     const optionsRows =
       exam.exportSettings.showOptionsOnExam && !isOpen
         ? optCols === 1
           ? q.options.length
           : Math.ceil(q.options.length / 2)
+        : 0;
+    const optionRowHeights: number[] = [];
+    if (optionsRows > 0) {
+      for (let r = 0; r < optionsRows; r += 1) {
+        let maxRowTextH = 0;
+        if (optCols === 1) {
+          const opt = q.options[r];
+          if (opt) {
+            maxRowTextH = drawInlineBaselineText(
+              doc,
+              sanitizePdfText(opt.label),
+              design.bodyFont,
+              design.optionsSizePt,
+              'left',
+              'normal',
+              false,
+              primaryRgb,
+              0,
+              optTextBoxW,
+              0,
+              1.25,
+              true
+            );
+          }
+        } else {
+          for (let c = 0; c < 2; c += 1) {
+            const opt = q.options[r * 2 + c];
+            if (opt) {
+              const h = drawInlineBaselineText(
+                doc,
+                sanitizePdfText(opt.label),
+                design.bodyFont,
+                design.optionsSizePt,
+                'left',
+                'normal',
+                false,
+                primaryRgb,
+                0,
+                optTextBoxW,
+                0,
+                1.25,
+                true
+              );
+              if (h > maxRowTextH) {
+                maxRowTextH = h;
+              }
+            }
+          }
+        }
+        optionRowHeights.push(Math.max(optRowH, maxRowTextH + 2.2));
+      }
+    }
+    const optionsBlockH =
+      optionRowHeights.length > 0
+        ? optionRowHeights.reduce((sum, h) => sum + h, 0) + 3
         : 0;
     const figureH = getFigureBlockHeightMm(q.figure);
     const graphH = getGraphBlockHeightMm(q.graph);
@@ -1301,11 +1665,13 @@ function drawQuestionsPages(
     const effectiveWorkLines = design.showWorkSpaceLines ? q.workSpaceLines : 0;
     const estimatedHeight =
       (hasSectionTitle ? 14 : 0) +
+      (hasSubjectTag ? 5.5 : 0) +
+      (hasContext ? ctxBoxH + 5 : 0) +
       10 +
       Math.max(stmtLineH, stmtMeasureH) +
       bodyVisualH +
       preOptionsGap +
-      (isOpen ? 7 : optionsRows * optRowH) +
+      (isOpen ? 7 : optionsBlockH) +
       effectiveWorkLines * 6.5 +
       design.questionGapMm;
 
@@ -1336,6 +1702,67 @@ function drawQuestionsPages(
       doc.setLineWidth(0.35);
       doc.line(margin, y, pageW - margin, y);
       y += 8;
+    }
+
+    if (hasSubjectTag) {
+      drawInlineBaselineText(
+        doc,
+        q.subjectTag!.trim().toUpperCase(),
+        design.chromeFont,
+        Math.max(6.8, design.chromeSizePt - 0.3),
+        'left',
+        'bold',
+        false,
+        accentRgb,
+        margin + 8,
+        innerW - 10,
+        y,
+        1.2
+      );
+      y += 4.8;
+    }
+
+    if (hasContext) {
+      const boxTop = y - 3.5;
+      doc.setFillColor(247, 248, 250);
+      doc.rect(margin + 8, boxTop, innerW - 8, ctxBoxH, 'F');
+      doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+      doc.rect(margin + 8, boxTop, 1.1, ctxBoxH, 'F');
+      let cyPos = boxTop + 3.5;
+      if (ctxTitle) {
+        const usedT = drawCoverTextBlock(
+          doc,
+          ctxTitle,
+          design.headingFont,
+          Math.max(8, ctxFontPt - 0.5),
+          'left',
+          'bold',
+          false,
+          accentRgb,
+          margin + 12,
+          ctxInnerW,
+          cyPos,
+          1.28
+        );
+        cyPos += usedT + 1.5;
+      }
+      if (ctxBody) {
+        drawCoverTextBlock(
+          doc,
+          ctxBody,
+          design.bodyFont,
+          ctxFontPt,
+          'left',
+          'normal',
+          false,
+          primaryRgb,
+          margin + 12,
+          ctxInnerW,
+          cyPos,
+          1.38
+        );
+      }
+      y = boxTop + ctxBoxH + 5;
     }
 
     drawInlineBaselineText(
@@ -1456,12 +1883,17 @@ function drawQuestionsPages(
       if (hasBodyVisual) {
         y += design.optionsGapMm;
       }
-      const optColW = optCols === 1 ? innerW - 10 : (innerW - 10) / 2;
+      const rowYOffsets: number[] = [];
+      let accRowY = 0;
+      for (const h of optionRowHeights) {
+        rowYOffsets.push(accRowY);
+        accRowY += h;
+      }
       q.options.forEach((opt, idx) => {
         const col = optCols === 1 ? 0 : idx % 2;
         const row = optCols === 1 ? idx : Math.floor(idx / 2);
         const ox = margin + 10 + col * optColW;
-        const oy = y + row * optRowH;
+        const oy = y + (rowYOffsets[row] ?? row * optRowH);
         drawInlineBaselineText(
           doc,
           `${opt.letter})`,
@@ -1487,12 +1919,12 @@ function drawQuestionsPages(
           false,
           primaryRgb,
           ox + 6.5,
-          Math.max(20, optColW - 10),
+          optTextBoxW,
           oy,
           1.25
         );
       });
-      y += optionsRows * optRowH + 3;
+      y += optionsBlockH;
     }
 
     if (effectiveWorkLines > 0) {

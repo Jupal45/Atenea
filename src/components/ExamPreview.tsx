@@ -76,11 +76,11 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
 
   if (exam.questions.length === 0) {
     return (
-      <div className="bg-white border border-[#E4E4E7] p-12 text-center max-w-xl mx-auto my-8">
-        <h2 className="text-lg font-semibold text-[#18181B]">
+      <div className="app-card p-12 text-center max-w-xl mx-auto my-8">
+        <h2 className="text-lg font-semibold text-[#18181B] dark:text-white">
           No hay reactivos para previsualizar
         </h2>
-        <p className="mt-2 text-sm text-[#52525B]">
+        <p className="mt-2 text-sm text-[#52525B] dark:text-zinc-300">
           Agrega al menos un reactivo en la pestaña Preguntas para ver cómo cambian los valores
           numéricos en cada versión del examen.
         </p>
@@ -106,16 +106,16 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
   return (
     <div className="space-y-6">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E4E7] pb-4">
+      <div className="app-card px-4 py-3 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <label htmlFor="preview-version-select" className="text-xs font-medium text-[#52525B]">
+          <label htmlFor="preview-version-select" className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
             Versión:
           </label>
           <select
             id="preview-version-select"
             value={Math.min(selectedIdx, versions.length - 1)}
             onChange={(e) => setSelectedIdx(Number(e.target.value))}
-            className="h-9 bg-white border border-[#D4D4D8] px-3 text-sm font-mono tabular-nums"
+            className="h-9 app-input px-3 text-sm font-mono tabular-nums"
           >
             {versions.map((v, i) => (
               <option key={v.versionCode} value={i}>
@@ -127,14 +127,14 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
           <button
             type="button"
             onClick={() => onUpdateSeed(generateRandomSeed())}
-            className="inline-flex items-center gap-1.5 h-9 px-3 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557]/50 dark:hover:border-zinc-500 whitespace-nowrap"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Nueva semilla ({exam.exportSettings.seed})</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
+        <div className="flex items-center gap-1 p-1 rounded-lg app-panel">
           {(
             [
               ...(structure.coverPageNumber !== null
@@ -152,10 +152,10 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
               key={id}
               type="button"
               onClick={() => setPageView(id)}
-              className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 pageView === id
-                  ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                  : 'text-[#52525B] hover:text-[#18181B]'
+                  ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                  : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
               }`}
             >
               {label}
@@ -164,8 +164,8 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
         </div>
       </div>
 
-      {/* Preview metadata line (no 'PDF real' text, no download action) */}
-      <div className="max-w-[680px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#71717A]">
+      {/* Preview metadata line */}
+      <div className="max-w-[680px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#52525B] dark:text-zinc-300">
         <span className="font-mono tabular-nums">
           {sectionLabel} · ID: {current?.uniqueCode}
         </span>
@@ -177,13 +177,13 @@ export function ExamPreview({ exam, onUpdateSeed }: ExamPreviewProps) {
       {pdfError && (
         <div
           role="alert"
-          className="max-w-[680px] mx-auto border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-xs text-[#991B1B]"
+          className="max-w-[680px] mx-auto rounded-lg border border-[#B91C1C]/35 dark:border-red-900/60 bg-[#FEF2F2] dark:bg-[#1C1214] px-4 py-3 text-xs text-[#991B1B] dark:text-red-300"
         >
           {pdfError}
         </div>
       )}
 
-      {/* Rendered PDF pages */}
+      {/* Rendered PDF pages (strictly light paper via PdfPageCanvas) */}
       <div
         data-paper-size={exam.exportSettings.paperSize}
         className="w-full max-w-[680px] mx-auto"

@@ -3,18 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Atenea — Exámenes de matemáticas estructurales</title>
+    <title>Atenea — Creador de exámenes y evaluaciones</title>
     <meta
       name="description"
-      content="Creador minimalista de exámenes de matemáticas estructurales con valores aleatorios por estudiante, hoja de respuestas en alveolos y clave del profesor por separado."
+      content="Creador Liquid Glass de exámenes de cualquier materia con textos de lectura, matemáticas aleatorias, hoja de alveolos y clave del profesor."
     />
-    <meta property="og:title" content="Atenea — Exámenes de matemáticas estructurales" />
+    <meta property="og:title" content="Atenea — Creador de exámenes y evaluaciones" />
     <meta
       property="og:description"
-      content="Diseña la estructura de cada ejercicio una vez y genera versiones PDF únicas con hoja de alveolos y clave independiente."
+      content="Diseña exámenes multidisciplinarios o de matemáticas con versiones PDF únicas, hoja de respuestas y clave independiente."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('atenea.theme.v1') === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -24,7 +34,7 @@
     <link href="https://fonts.cdnfonts.com/css/serifa-bt" rel="stylesheet" />
     <link href="https://fonts.cdnfonts.com/css/rockwell-nova" rel="stylesheet" />
   </head>
-  <body class="bg-[#FAFAFA] text-[#18181B] antialiased selection:bg-[#1D3557]/15 selection:text-[#1D3557]">
+  <body class="liquid-canvas antialiased text-[#18181B] dark:text-white selection:bg-[#1D3557]/20 selection:text-[#1D3557] dark:selection:bg-sky-400/25 dark:selection:text-white transition-colors duration-300">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,4 +1,3 @@
-import React from 'react';
 import type { MathNode, SlotPath } from '../types/exam';
 
 interface MathViewProps {
@@ -9,6 +8,7 @@ interface MathViewProps {
   onSelectPath?: (path: SlotPath | null) => void;
   onSelectSlot?: (slotId: string) => void;
   size?: 'sm' | 'md' | 'lg';
+  forceDarkInk?: boolean;
 }
 
 export function MathView({
@@ -19,6 +19,7 @@ export function MathView({
   onSelectPath,
   onSelectSlot,
   size = 'md',
+  forceDarkInk = false,
 }: MathViewProps) {
   const sizeClass =
     size === 'lg' ? 'text-[22px]' : size === 'sm' ? 'text-[15px]' : 'text-[18px]';
@@ -27,8 +28,10 @@ export function MathView({
 
   return (
     <span
-      className={`math-serif inline-flex flex-wrap items-center gap-y-2 gap-x-0.5 leading-none text-[#18181B] ${sizeClass} ${
-        isRootActive ? 'ring-1 ring-[#1E40AF]/40 bg-[#EFF6FF]/40 px-1.5 py-1' : ''
+      className={`math-serif inline-flex flex-wrap items-center gap-y-2 gap-x-0.5 leading-none ${
+        forceDarkInk ? 'text-[#18181B]' : 'text-[#18181B] dark:text-white'
+      } ${sizeClass} ${
+        isRootActive ? 'ring-1 ring-[#1E40AF]/40 dark:ring-zinc-500/60 bg-[#EFF6FF]/40 dark:bg-white/[0.04] rounded px-1.5 py-1' : ''
       }`}
       onClick={(e) => {
         if (interactive && onSelectPath) {
@@ -39,7 +42,7 @@ export function MathView({
     >
       {nodes.length === 0 ? (
         interactive ? (
-          <span className="text-xs font-sans text-[#71717A] px-2 py-1">
+          <span className="text-xs font-sans text-[#52525B] dark:text-zinc-400 px-2 py-1">
             Selecciona una estructura o variable aleatoria abajo
           </span>
         ) : null
@@ -53,6 +56,7 @@ export function MathView({
             selectedSlotId={selectedSlotId}
             onSelectPath={onSelectPath}
             onSelectSlot={onSelectSlot}
+            forceDarkInk={forceDarkInk}
           />
         ))
       )}
@@ -71,6 +75,7 @@ interface ZoneProps {
   onSelectPath?: (path: SlotPath | null) => void;
   onSelectSlot?: (slotId: string) => void;
   className?: string;
+  forceDarkInk?: boolean;
 }
 
 function MathZone({
@@ -84,6 +89,7 @@ function MathZone({
   onSelectPath,
   onSelectSlot,
   className = '',
+  forceDarkInk = false,
 }: ZoneProps) {
   const isActive =
     interactive && activePath?.nodeId === nodeId && activePath?.containerKey === containerKey;
@@ -99,15 +105,15 @@ function MathZone({
       className={`inline-flex items-center justify-center gap-0.5 transition-colors ${
         interactive
           ? isActive
-            ? 'min-w-[1.2em] min-h-[1.15em] bg-[#EFF6FF] ring-1 ring-[#1E40AF] px-1 py-0.5 cursor-pointer'
+            ? 'min-w-[1.2em] min-h-[1.15em] bg-[#EFF6FF] dark:bg-white/10 ring-1 ring-[#1E40AF] dark:ring-zinc-400 rounded px-1 py-0.5 cursor-pointer'
             : nodes.length === 0
-              ? 'min-w-[1.2em] min-h-[1.15em] border border-dashed border-[#A1A1AA] px-1 py-0.5 cursor-pointer hover:border-[#1E40AF]'
-              : 'min-w-[1.2em] min-h-[1.15em] px-0.5 cursor-pointer hover:bg-[#F4F4F5]'
+              ? 'min-w-[1.2em] min-h-[1.15em] border border-dashed border-[#A1A1AA] dark:border-zinc-600 rounded px-1 py-0.5 cursor-pointer hover:border-[#1E40AF] dark:hover:border-zinc-400'
+              : 'min-w-[1.2em] min-h-[1.15em] px-0.5 rounded cursor-pointer hover:bg-[#F4F4F5] dark:hover:bg-white/10'
           : ''
       } ${className}`}
     >
       {nodes.length === 0 ? (
-        <span className="text-[0.7em] text-[#A1A1AA] font-sans leading-none">{placeholder}</span>
+        <span className="text-[0.7em] text-[#A1A1AA] dark:text-zinc-500 font-sans leading-none">{placeholder}</span>
       ) : (
         nodes.map((child) => (
           <MathNodeView
@@ -118,6 +124,7 @@ function MathZone({
             selectedSlotId={selectedSlotId}
             onSelectPath={onSelectPath}
             onSelectSlot={onSelectSlot}
+            forceDarkInk={forceDarkInk}
           />
         ))
       )}
@@ -132,6 +139,7 @@ interface NodeViewProps {
   selectedSlotId: string | null;
   onSelectPath?: (path: SlotPath | null) => void;
   onSelectSlot?: (slotId: string) => void;
+  forceDarkInk?: boolean;
 }
 
 function MathNodeView({
@@ -141,6 +149,7 @@ function MathNodeView({
   selectedSlotId,
   onSelectPath,
   onSelectSlot,
+  forceDarkInk = false,
 }: NodeViewProps) {
   const zoneProps = (containerKey: string, list: MathNode[], placeholder?: string) => ({
     nodeId: node.id,
@@ -152,7 +161,11 @@ function MathNodeView({
     selectedSlotId,
     onSelectPath,
     onSelectSlot,
+    forceDarkInk,
   });
+
+  const barBg = forceDarkInk ? 'bg-[#18181B]' : 'bg-[#18181B] dark:bg-white';
+  const lineBorder = forceDarkInk ? 'border-[#18181B]' : 'border-[#18181B] dark:border-white';
 
   switch (node.type) {
     case 'slot': {
@@ -167,17 +180,17 @@ function MathNodeView({
             onSelectSlot(node.id);
           }}
           title={`Variable aleatoria ${node.label}: [${node.config.min}, ${node.config.max}]`}
-          className={`inline-flex items-center justify-center font-serif font-semibold text-[0.92em] px-1.5 py-0.5 leading-none border transition-colors ${
+          className={`inline-flex items-center justify-center font-serif font-semibold text-[0.92em] px-1.5 py-0.5 leading-none rounded border transition-colors ${
             isSelected
-              ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
-              : 'bg-[#EFF6FF] text-[#1E40AF] border-[#93C5FD] hover:border-[#1E40AF]'
+              ? 'bg-[#1E40AF] dark:bg-[#3F3F46] text-white border-[#1E40AF] dark:border-zinc-400'
+              : 'bg-[#EFF6FF] dark:bg-[#18181D] text-[#1E40AF] dark:text-zinc-200 border-[#93C5FD] dark:border-zinc-600 hover:border-[#1E40AF] dark:hover:border-zinc-400'
           }`}
         >
           <span>{node.label}</span>
           {hasRel && (
             <span
               className={`ml-0.5 text-[0.55em] align-super ${
-                isSelected ? 'text-white/90' : 'text-[#1E40AF]/75'
+                isSelected ? 'text-white/90' : 'text-[#1E40AF]/75 dark:text-zinc-300'
               }`}
               aria-hidden="true"
             >
@@ -212,7 +225,7 @@ function MathNodeView({
           <span className="px-1 pb-[0.14em] text-[0.86em] flex items-center">
             <MathZone {...zoneProps('num', node.num)} />
           </span>
-          <span className="w-full h-[1.4px] bg-[#18181B]" />
+          <span className={`w-full h-[1.4px] ${barBg}`} />
           <span className="px-1 pt-[0.16em] text-[0.86em] flex items-center">
             <MathZone {...zoneProps('den', node.den)} />
           </span>
@@ -259,7 +272,7 @@ function MathNodeView({
                 strokeLinejoin="round"
               />
             </svg>
-            <span className="border-t-[1.5px] border-[#18181B] px-1 pt-[0.08em] inline-flex items-center">
+            <span className={`border-t-[1.5px] ${lineBorder} px-1 pt-[0.08em] inline-flex items-center`}>
               <MathZone {...zoneProps('radicand', node.radicand)} />
             </span>
           </span>
@@ -312,7 +325,7 @@ function MathNodeView({
             <span className="italic pb-[0.12em]">
               {node.kind === 'second' ? 'd²' : node.kind === 'partial' ? '∂' : 'd'}
             </span>
-            <span className="w-full h-[1.3px] bg-[#18181B]" />
+            <span className={`w-full h-[1.3px] ${barBg}`} />
             <span className="italic pt-[0.12em]">
               {node.kind === 'second'
                 ? `d${node.variable}²`
@@ -386,14 +399,14 @@ function MathNodeView({
     case 'matrix2':
       return (
         <span className="inline-flex items-center mx-1">
-          <span className="border-l-[1.6px] border-t-[1.6px] border-b-[1.6px] border-[#18181B] w-[0.28em] self-stretch" />
+          <span className={`border-l-[1.6px] border-t-[1.6px] border-b-[1.6px] ${lineBorder} w-[0.28em] self-stretch`} />
           <span className="inline-grid grid-cols-2 gap-x-2.5 gap-y-1.5 px-1.5 py-1 text-[0.86em]">
             <MathZone {...zoneProps('a', node.a)} />
             <MathZone {...zoneProps('b', node.b)} />
             <MathZone {...zoneProps('c', node.c)} />
             <MathZone {...zoneProps('d', node.d)} />
           </span>
-          <span className="border-r-[1.6px] border-t-[1.6px] border-b-[1.6px] border-[#18181B] w-[0.28em] self-stretch" />
+          <span className={`border-r-[1.6px] border-t-[1.6px] border-b-[1.6px] ${lineBorder} w-[0.28em] self-stretch`} />
         </span>
       );
     case 'system': {
@@ -409,7 +422,7 @@ function MathNodeView({
           <svg
             viewBox="0 0 12 40"
             preserveAspectRatio="none"
-            className="w-[0.55em] self-stretch shrink-0 text-[#18181B]"
+            className="w-[0.55em] self-stretch shrink-0"
             fill="none"
             aria-hidden="true"
           >

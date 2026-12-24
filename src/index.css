@@ -1,11 +1,13 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-serif: "Source Serif 4", ui-serif, Georgia, Cambria, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-paper: #FAFAFA;
+  --color-paper: #F4F4F5;
   --color-ink: #18181B;
   --color-ink-muted: #52525B;
   --color-ink-subtle: #71717A;
@@ -18,11 +20,43 @@
   --color-line-soft: #F0F0F2;
 }
 
+:root {
+  --svg-ink: #18181b;
+  --svg-muted: #52525b;
+  --svg-navy: #1d3557;
+  --svg-paper: #ffffff;
+  --svg-grid: #e4e4e7;
+  --svg-border: #d4d4d8;
+  --svg-shade: #e2e8f0;
+}
+
+html.dark {
+  --svg-ink: #f4f4f5;
+  --svg-muted: #a1a1aa;
+  --svg-navy: #93c5fd;
+  --svg-paper: #0c0c0f;
+  --svg-grid: #27272a;
+  --svg-border: #3f3f46;
+  --svg-shade: #27272a;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: var(--color-paper);
-    color: var(--color-ink);
+    background-color: #f4f4f5;
+    color: #18181b;
+  }
+
+  html.dark {
+    background-color: #09090b;
+    color: #ffffff;
+  }
+
+  html.dark select,
+  html.dark option,
+  html.dark optgroup {
+    background-color: #0c0c0f;
+    color: #ffffff;
   }
 
   button,
@@ -31,10 +65,124 @@
   select,
   textarea {
     &:focus-visible {
-      outline: 2px solid var(--color-accent);
+      outline: 2px solid #1d3557;
       outline-offset: 2px;
     }
   }
+
+  html.dark button:focus-visible,
+  html.dark a:focus-visible,
+  html.dark input:focus-visible,
+  html.dark select:focus-visible,
+  html.dark textarea:focus-visible {
+    outline-color: #a1a1aa;
+  }
+}
+
+/* Standard clean backdrop */
+.app-canvas {
+  min-height: 100vh;
+  background-color: #f4f4f5;
+  color: #18181b;
+}
+
+html.dark .app-canvas {
+  background-color: #09090b;
+  color: #ffffff;
+}
+
+/* Standard primary card */
+.app-card {
+  background-color: #ffffff;
+  border: 1px solid #e4e4e7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  border-radius: 0.75rem;
+}
+
+html.dark .app-card {
+  background-color: #121216;
+  border-color: #27272a;
+  box-shadow: none;
+  color: #ffffff;
+}
+
+/* Standard secondary panel / control surface */
+.app-panel {
+  background-color: #fafafa;
+  border: 1px solid #e4e4e7;
+  border-radius: 0.5rem;
+}
+
+html.dark .app-panel {
+  background-color: #18181d;
+  border-color: #27272a;
+  color: #f4f4f5;
+}
+
+/* Standard top bar */
+.app-header {
+  background-color: #ffffff;
+  border-bottom: 1px solid #e4e4e7;
+}
+
+html.dark .app-header {
+  background-color: #0d0d10;
+  border-bottom-color: #27272a;
+  color: #ffffff;
+}
+
+/* Standard modal container */
+.app-modal {
+  background-color: #ffffff;
+  border: 1px solid #e4e4e7;
+  box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.22);
+  border-radius: 0.75rem;
+}
+
+html.dark .app-modal {
+  background-color: #121216;
+  border-color: #2e2e36;
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.85);
+  color: #ffffff;
+}
+
+/* Standard form input / textarea / select */
+.app-input {
+  background-color: #ffffff;
+  border: 1px solid #d4d4d8;
+  color: #18181b;
+  border-radius: 0.5rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.app-input:focus {
+  border-color: #1d3557;
+  box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.12);
+  outline: none;
+}
+
+html.dark .app-input {
+  background-color: #0c0c0f;
+  border-color: #2e2e36;
+  color: #ffffff;
+}
+
+html.dark .app-input::placeholder {
+  color: #a1a1aa;
+}
+
+html.dark .app-input:focus {
+  border-color: #71717a;
+  background-color: #0c0c0f;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+/* Strict light-paper isolation for PDF pages & mini covers even in dark mode */
+.pdf-sheet-isolated {
+  color-scheme: light !important;
+  background-color: #ffffff !important;
+  color: #18181b !important;
 }
 
 .math-serif {
@@ -43,7 +191,15 @@
 }
 
 .paper-sheet {
-  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04), 0 12px 32px rgba(24, 24, 27, 0.05);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.08),
+    0 14px 34px rgba(15, 23, 42, 0.12);
+}
+
+html.dark .paper-sheet {
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.65),
+    0 20px 48px rgba(0, 0, 0, 0.8);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -56,7 +212,7 @@
   }
 }
 
-/* Custom thin scrollbars for minimalist toolbars */
+/* Custom thin scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -67,10 +223,18 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D4D4D8;
+  background: #d4d4d8;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #A1A1AA;
+  background: #a1a1aa;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: #27272a;
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
 }

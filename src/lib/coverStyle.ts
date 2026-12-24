@@ -18,6 +18,8 @@ export interface CoverFontOption {
   pdfFallback: 'times' | 'helvetica' | 'courier';
   /** Built-in PDF font can render natively without rasterizing */
   isNativePdf?: boolean;
+  /** Optional relative tracking adjustment (in em) applied in previews and rasterized PDF text */
+  letterSpacingEm?: number;
 }
 
 export const COVER_FONT_OPTIONS: CoverFontOption[] = [
@@ -63,6 +65,7 @@ export const COVER_FONT_OPTIONS: CoverFontOption[] = [
     group: 'Clásica (Serif)',
     cssFamily: '"Serifa", "Serifa BT", "Arvo", Georgia, serif',
     pdfFallback: 'times',
+    letterSpacingEm: -0.015,
   },
   {
     id: 'rockwell',
@@ -258,6 +261,21 @@ export function normalizeCoverExtraTexts(raw?: unknown): CoverExtraText[] {
 
 export function fontFamilyCssFor(font: CoverTextFont): string {
   return getCoverFontOption(font).cssFamily;
+}
+
+export function letterSpacingEmFor(font: CoverTextFont): number {
+  return getCoverFontOption(font).letterSpacingEm ?? 0;
+}
+
+export function isCornerLogoAlign(
+  align: string | undefined
+): align is 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' {
+  return (
+    align === 'top-left' ||
+    align === 'top-right' ||
+    align === 'bottom-left' ||
+    align === 'bottom-right'
+  );
 }
 
 export function fontClassFor(font: CoverTextFont): string {

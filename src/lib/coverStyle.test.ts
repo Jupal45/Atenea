@@ -72,14 +72,30 @@ test('normalizeCoverExtraTexts sanitizes legacy, invalid, and out-of-range extra
   assert.equal(cleaned[1].style.bold, false);
 });
 
-test('Serifa typeface is registered cleanly for cover typography and extra texts', async () => {
-  const { getCoverFontOption, fontFamilyCssFor, pdfFontFor } = await import('./coverStyle');
+test('Serifa typeface is registered cleanly with tighter letter spacing', async () => {
+  const {
+    getCoverFontOption,
+    fontFamilyCssFor,
+    pdfFontFor,
+    letterSpacingEmFor,
+    isCornerLogoAlign,
+  } = await import('./coverStyle');
   const opt = getCoverFontOption('serifa');
   assert.equal(opt.id, 'serifa');
   assert.equal(opt.label, 'Serifa');
   assert.equal(opt.group, 'Clásica (Serif)');
   assert.ok(fontFamilyCssFor('serifa').includes('Serifa'));
   assert.equal(pdfFontFor('serifa'), 'times');
+  assert.ok(letterSpacingEmFor('serifa') < 0 && letterSpacingEmFor('serifa') > -0.025);
+  assert.equal(letterSpacingEmFor('serif'), 0);
+
+  assert.equal(isCornerLogoAlign('top-left'), true);
+  assert.equal(isCornerLogoAlign('top-right'), true);
+  assert.equal(isCornerLogoAlign('bottom-left'), true);
+  assert.equal(isCornerLogoAlign('bottom-right'), true);
+  assert.equal(isCornerLogoAlign('left'), false);
+  assert.equal(isCornerLogoAlign('center'), false);
+  assert.equal(isCornerLogoAlign('right'), false);
 
   const extra = normalizeCoverExtraTexts([
     { id: 's1', text: 'Prueba', position: 'header', style: { font: 'serifa', sizePt: 14, align: 'left', bold: true } },

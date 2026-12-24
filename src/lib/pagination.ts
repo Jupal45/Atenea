@@ -65,6 +65,14 @@ export function estimateQuestionHeightMm(
   innerWidthMm: number
 ): number {
   const hasSectionTitle = Boolean(q.sectionTitle?.trim());
+  const hasSubjectTag = Boolean(q.subjectTag?.trim());
+  const hasContext = Boolean(q.contextText?.trim() || q.contextTitle?.trim());
+  let contextH = 0;
+  if (hasContext) {
+    const ctxChars = Math.max(40, Math.floor((innerWidthMm - 18) / 1.85));
+    const ctxLines = Math.max(1, Math.ceil((q.contextText?.trim().length ?? 0) / ctxChars));
+    contextH = 8 + (q.contextTitle?.trim() ? 5 : 0) + ctxLines * 4.4 + 4;
+  }
   const charsPerLine = Math.max(36, Math.floor((innerWidthMm - 14) / 1.95));
   const stmtText = q.statement.trim() || 'Resuelve:';
   const stmtLines = Math.max(1, Math.ceil(stmtText.length / charsPerLine));
@@ -77,17 +85,39 @@ export function estimateQuestionHeightMm(
     ? figureH + Math.max(exprH, graphH)
     : exprH + figureH + graphH;
   const isOpen = q.evaluationStatus === 'open';
-  const optionsRows = showOptionsOnExam && !isOpen ? Math.ceil(q.options.length / 2) : 0;
+  const optCols = 2;
+  const optColWidthMm = Math.max(20, (innerWidthMm - 10) / optCols - 10);
+  const charsPerOptLine = Math.max(18, Math.floor(optColWidthMm / 1.95));
+  let optionsBlockH = 0;
+  if (showOptionsOnExam && !isOpen && q.options.length > 0) {
+    const optionsRows = Math.ceil(q.options.length / optCols);
+    for (let r = 0; r < optionsRows; r += 1) {
+      let maxLines = 1;
+      for (let c = 0; c < optCols; c += 1) {
+        const opt = q.options[r * optCols + c];
+        if (opt) {
+          const lines = Math.max(1, Math.ceil(opt.label.trim().length / charsPerOptLine));
+          if (lines > maxLines) {
+            maxLines = lines;
+          }
+        }
+      }
+      optionsBlockH += maxLines === 1 ? 6.5 : maxLines * 4.5 + 2.2;
+    }
+    optionsBlockH += 3;
+  }
   const preOptionsGap = showOptionsOnExam && !isOpen && hasBodyVisual ? 5 : 0;
   const workH = (q.workSpaceLines || 0) * 6 + (q.workSpaceLines > 0 ? 3 : 0);
 
   return (
     (hasSectionTitle ? 11 : 0) +
+    (hasSubjectTag ? 5.5 : 0) +
+    contextH +
     6 +
     stmtLines * 5 +
     bodyVisualH +
     preOptionsGap +
-    (isOpen ? 6 : optionsRows * 6 + (optionsRows > 0 ? 3 : 0)) +
+    (isOpen ? 6 : optionsBlockH) +
     workH +
     7
   );

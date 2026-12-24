@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, Bold, BookmarkPlus, Plus, Trash2 } from 'lucide-react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  BookmarkPlus,
+  CornerDownLeft,
+  CornerDownRight,
+  CornerUpLeft,
+  CornerUpRight,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import type {
   CoverConfig,
   CoverExtraText,
@@ -22,6 +34,7 @@ import {
   COVER_TEXT_META,
   createDefaultExtraTextStyle,
   fontFamilyCssFor,
+  isCornerLogoAlign,
   mergeCoverTypography,
   normalizeCoverExtraTexts,
 } from '../lib/coverStyle';
@@ -229,18 +242,18 @@ export function CoverEditor({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
       {/* Left: Cover configuration form */}
-      <div className="lg:col-span-6 space-y-6">
+      <div className="lg:col-span-6 space-y-6 app-card p-6">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-[#18181B]">
+          <h2 className="text-lg font-semibold tracking-tight text-[#18181B] dark:text-white">
             Carátula del examen
           </h2>
-          <p className="mt-1 text-sm text-[#52525B]">
+          <p className="mt-1 text-sm text-[#52525B] dark:text-zinc-300">
             Aparecerá en la página 1. La hoja de alveolos se coloca siempre en la página 2.
           </p>
         </div>
 
         {(onApplyCoverTemplate || onSaveCoverTemplate) && (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 p-3 bg-white border border-[#E4E4E7]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 p-3 app-panel">
             {onApplyCoverTemplate && availableCoverTemplates && availableCoverTemplates.length > 0 && (
               <div className="flex-1 min-w-0">
                 <label htmlFor="cover-tpl-picker" className="sr-only">
@@ -256,7 +269,7 @@ export function CoverEditor({
                     }
                     e.target.value = '';
                   }}
-                  className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-xs text-[#18181B]"
+                  className="w-full h-9 app-input px-2.5 text-xs"
                 >
                   <option value="" disabled>
                     Aplicar diseño de carátula…
@@ -289,7 +302,7 @@ export function CoverEditor({
               <button
                 type="button"
                 onClick={onSaveCoverTemplate}
-                className="h-9 px-3 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] hover:text-[#1D3557] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                className="h-9 px-3 rounded-lg app-card text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" />
                 <span>Guardar carátula</span>
@@ -300,7 +313,7 @@ export function CoverEditor({
 
         <div className="space-y-4">
           <div>
-            <label htmlFor="cover-title" className="block text-xs font-medium text-[#52525B] mb-1.5">
+            <label htmlFor="cover-title" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
               Título del examen
             </label>
             <input
@@ -308,14 +321,14 @@ export function CoverEditor({
               type="text"
               value={cover.title}
               onChange={(e) => update('title', e.target.value)}
-              placeholder="Ej. Parcial de Cálculo I"
-              className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
+              placeholder="Ej. Evaluación parcial multidisciplinaria"
+              className="w-full h-10 app-input px-3 text-sm"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="cover-sub" className="block text-xs font-medium text-[#52525B] mb-1.5">
+              <label htmlFor="cover-sub" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
                 Materia / Subtítulo
               </label>
               <input
@@ -323,12 +336,12 @@ export function CoverEditor({
                 type="text"
                 value={cover.subtitle}
                 onChange={(e) => update('subtitle', e.target.value)}
-                placeholder="Ej. Álgebra y fracciones"
-                className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
+                placeholder="Ej. Ciencias, Lectura y Matemáticas"
+                className="w-full h-10 app-input px-3 text-sm"
               />
             </div>
             <div>
-              <label htmlFor="cover-inst" className="block text-xs font-medium text-[#52525B] mb-1.5">
+              <label htmlFor="cover-inst" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
                 Institución / Facultad
               </label>
               <input
@@ -336,15 +349,15 @@ export function CoverEditor({
                 type="text"
                 value={cover.institution}
                 onChange={(e) => update('institution', e.target.value)}
-                placeholder="Ej. Facultad de Ciencias"
-                className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
+                placeholder="Ej. Colegio / Facultad de Humanidades"
+                className="w-full h-10 app-input px-3 text-sm"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="min-w-0">
-              <label htmlFor="cover-author" className="block text-xs font-medium text-[#52525B] mb-1.5">
+              <label htmlFor="cover-author" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
                 Docente
               </label>
               <input
@@ -353,12 +366,12 @@ export function CoverEditor({
                 value={cover.author}
                 onChange={(e) => update('author', e.target.value)}
                 placeholder="Nombre del docente"
-                className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
+                className="w-full h-10 app-input px-3 text-sm"
               />
             </div>
 
             <div className="min-w-0">
-              <label htmlFor="cover-dur" className="block text-xs font-medium text-[#52525B] mb-1.5">
+              <label htmlFor="cover-dur" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
                 Duración
               </label>
               <input
@@ -367,14 +380,14 @@ export function CoverEditor({
                 value={cover.duration}
                 onChange={(e) => update('duration', e.target.value)}
                 placeholder="60 min"
-                className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
+                className="w-full h-10 app-input px-3 text-sm"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="min-w-0">
-              <label htmlFor="cover-score" className="block text-xs font-medium text-[#52525B] mb-1.5">
+              <label htmlFor="cover-score" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
                 Etiqueta de puntaje (opcional)
               </label>
               <input
@@ -383,15 +396,15 @@ export function CoverEditor({
                 value={cover.totalScoreLabel}
                 onChange={(e) => update('totalScoreLabel', e.target.value)}
                 placeholder={`Automático: ${totalPoints} ${totalPoints === 1 ? 'pt' : 'pts'}`}
-                className="w-full min-w-0 h-10 bg-white border border-[#D4D4D8] px-3 text-sm"
+                className="w-full min-w-0 h-10 app-input px-3 text-sm"
               />
             </div>
 
             <div className="min-w-0">
-              <span className="block text-xs font-medium text-[#52525B] mb-1.5">
+              <span className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
                 Estilo de carátula
               </span>
-              <div className="flex items-center gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
+              <div className="flex items-center gap-1 p-1 rounded-lg app-panel">
                 {(
                   [
                     ['minimal', 'Minimal'],
@@ -403,10 +416,10 @@ export function CoverEditor({
                     key={styleId}
                     type="button"
                     onClick={() => update('style', styleId)}
-                    className={`flex-1 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                       cover.style === styleId
-                        ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                        : 'text-[#52525B] hover:text-[#18181B]'
+                        ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                        : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                     }`}
                   >
                     {label}
@@ -417,26 +430,26 @@ export function CoverEditor({
           </div>
 
           {/* Typography, size & alignment controls for cover texts */}
-          <div className="pt-4 border-t border-[#E4E4E7] space-y-3">
+          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
             <div>
-              <span className="block text-xs font-medium text-[#52525B]">
+              <span className="block text-xs font-medium text-[#52525B] dark:text-zinc-300">
                 Tipografía, tamaño y posición de los textos
               </span>
-              <span className="text-xs text-[#71717A]">
+              <span className="text-xs text-[#52525B] dark:text-zinc-400">
                 Selecciona un elemento de la carátula para personalizarlo
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg app-panel">
               {TEXT_KEYS.map((key) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setActiveTextKey(key)}
-                  className={`py-1.5 px-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                     activeTextKey === key
-                      ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                      : 'text-[#52525B] hover:text-[#18181B]'
+                      ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                      : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                   }`}
                 >
                   {COVER_TEXT_META[key].label}
@@ -448,12 +461,12 @@ export function CoverEditor({
               const meta = COVER_TEXT_META[activeTextKey];
               const current = typography[activeTextKey];
               return (
-                <div className="bg-white border border-[#E4E4E7] p-3.5 space-y-3">
+                <div className="app-panel p-3.5 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label
                         htmlFor={`text-font-${activeTextKey}`}
-                        className="block text-[11px] font-medium text-[#52525B] mb-1.5"
+                        className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
                       >
                         Tipografía ({COVER_FONT_OPTIONS.length} fuentes)
                       </label>
@@ -466,7 +479,7 @@ export function CoverEditor({
                           })
                         }
                         style={{ fontFamily: fontFamilyCssFor(current.font) }}
-                        className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-sm text-[#18181B]"
+                        className="w-full h-9 app-input px-2.5 text-sm"
                       >
                         {COVER_FONT_GROUPS.map((group) => (
                           <optgroup key={group} label={group}>
@@ -485,11 +498,11 @@ export function CoverEditor({
                     </div>
 
                     <div>
-                      <span className="block text-[11px] font-medium text-[#52525B] mb-1.5">
+                      <span className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
                         Posición y estilo
                       </span>
                       <div className="flex items-center gap-1.5">
-                        <div className="flex-1 flex items-center gap-1 p-0.5 bg-[#F4F4F5] border border-[#E4E4E7] h-9">
+                        <div className="flex-1 flex items-center gap-1 p-0.5 rounded-lg app-card h-9">
                           {(
                             [
                               ['left', 'Izq.', AlignLeft],
@@ -501,10 +514,10 @@ export function CoverEditor({
                               key={alignId}
                               type="button"
                               onClick={() => updateTextStyle(activeTextKey, { align: alignId })}
-                              className={`flex-1 h-full inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
+                              className={`flex-1 h-full rounded-md inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
                                 current.align === alignId
-                                  ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                                  : 'text-[#52525B] hover:text-[#18181B]'
+                                  ? 'bg-[#1D3557]/10 dark:bg-[#27272A] text-[#18181B] dark:text-white'
+                                  : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                               }`}
                             >
                               <Icon className="w-3.5 h-3.5" />
@@ -520,10 +533,10 @@ export function CoverEditor({
                           aria-pressed={Boolean(current.bold)}
                           aria-label={`Negrita para ${meta.label.toLowerCase()}`}
                           title="Negrita"
-                          className={`h-9 w-9 shrink-0 inline-flex items-center justify-center border transition-colors ${
+                          className={`h-9 w-9 rounded-lg shrink-0 inline-flex items-center justify-center border transition-colors ${
                             current.bold
-                              ? 'bg-[#1D3557] text-white border-[#1D3557]'
-                              : 'bg-white text-[#52525B] border-[#D4D4D8] hover:text-[#18181B]'
+                              ? 'bg-[#1D3557] dark:bg-[#27272A] text-white border-[#1D3557] dark:border-zinc-500'
+                              : 'app-card text-[#52525B] dark:text-zinc-300 hover:text-[#18181B] dark:hover:text-white'
                           }`}
                         >
                           <Bold className="w-4 h-4" />
@@ -536,7 +549,7 @@ export function CoverEditor({
                     <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
                       <label
                         htmlFor={`text-size-${activeTextKey}`}
-                        className="font-medium text-[#52525B]"
+                        className="font-medium text-[#52525B] dark:text-zinc-300"
                       >
                         Tamaño de {meta.label.toLowerCase()} (máx. 100 pt)
                       </label>
@@ -556,9 +569,9 @@ export function CoverEditor({
                               });
                             }
                           }}
-                          className="w-16 h-7 bg-white border border-[#D4D4D8] px-1.5 text-xs font-mono tabular-nums text-right text-[#18181B]"
+                          className="w-16 h-7 app-input px-1.5 text-xs font-mono tabular-nums text-right"
                         />
-                        <span className="font-mono text-[#71717A]">pt</span>
+                        <span className="font-mono text-[#52525B] dark:text-zinc-400">pt</span>
                       </div>
                     </div>
                     <input
@@ -571,7 +584,7 @@ export function CoverEditor({
                       onChange={(e) =>
                         updateTextStyle(activeTextKey, { sizePt: Number(e.target.value) })
                       }
-                      className="w-full accent-[#1D3557]"
+                      className="w-full accent-[#1D3557] dark:accent-zinc-300"
                     />
                   </div>
                 </div>
@@ -580,20 +593,20 @@ export function CoverEditor({
           </div>
 
           {/* Extra custom texts on the cover */}
-          <div className="pt-4 border-t border-[#E4E4E7] space-y-3">
+          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <span className="block text-xs font-medium text-[#52525B]">
+                <span className="block text-xs font-medium text-[#52525B] dark:text-zinc-300">
                   Textos extra en la portada ({extraTexts.length})
                 </span>
-                <span className="text-xs text-[#71717A]">
+                <span className="text-xs text-[#52525B] dark:text-zinc-400">
                   Agrega notas, ciclo escolar, avisos o leyendas personalizadas
                 </span>
               </div>
               <button
                 type="button"
                 onClick={addExtraText}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Agregar texto</span>
@@ -606,13 +619,13 @@ export function CoverEditor({
                   <div
                     key={item.id}
                     data-extra-text-card={item.id}
-                    className="bg-white border border-[#E4E4E7] p-3.5 space-y-3"
+                    className="app-panel p-3.5 space-y-3"
                   >
                     <div className="flex items-start gap-2">
                       <div className="flex-1 min-w-0">
                         <label
                           htmlFor={`extra-text-${item.id}`}
-                          className="block text-[11px] font-medium text-[#52525B] mb-1"
+                          className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1"
                         >
                           Texto extra {idx + 1}
                         </label>
@@ -622,14 +635,14 @@ export function CoverEditor({
                           value={item.text}
                           onChange={(e) => updateExtraText(item.id, { text: e.target.value })}
                           placeholder="Ej. Ciclo escolar 2026-2 · Turno matutino"
-                          className="w-full bg-white border border-[#D4D4D8] px-2.5 py-2 text-sm leading-snug"
+                          className="w-full app-input px-2.5 py-2 text-sm leading-snug"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => removeExtraText(item.id)}
                         aria-label={`Quitar texto extra ${idx + 1}`}
-                        className="mt-5 p-1.5 text-[#71717A] hover:text-[#B91C1C] shrink-0"
+                        className="mt-5 p-1.5 text-[#52525B] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400 shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -639,7 +652,7 @@ export function CoverEditor({
                       <div>
                         <label
                           htmlFor={`extra-pos-${item.id}`}
-                          className="block text-[11px] font-medium text-[#52525B] mb-1"
+                          className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1"
                         >
                           Ubicación
                         </label>
@@ -651,7 +664,7 @@ export function CoverEditor({
                               position: e.target.value as CoverExtraTextPosition,
                             })
                           }
-                          className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-xs text-[#18181B]"
+                          className="w-full h-9 app-input px-2.5 text-xs"
                         >
                           {COVER_EXTRA_TEXT_POSITIONS.map((pos) => (
                             <option key={pos.id} value={pos.id}>
@@ -664,7 +677,7 @@ export function CoverEditor({
                       <div>
                         <label
                           htmlFor={`extra-font-${item.id}`}
-                          className="block text-[11px] font-medium text-[#52525B] mb-1"
+                          className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1"
                         >
                           Tipografía
                         </label>
@@ -677,7 +690,7 @@ export function CoverEditor({
                             })
                           }
                           style={{ fontFamily: fontFamilyCssFor(item.style.font) }}
-                          className="w-full h-9 bg-white border border-[#D4D4D8] px-2.5 text-xs text-[#18181B]"
+                          className="w-full h-9 app-input px-2.5 text-xs"
                         >
                           {COVER_FONT_GROUPS.map((group) => (
                             <optgroup key={group} label={group}>
@@ -700,11 +713,11 @@ export function CoverEditor({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                       <div>
-                        <span className="block text-[11px] font-medium text-[#52525B] mb-1">
+                        <span className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1">
                           Alineación y estilo
                         </span>
                         <div className="flex items-center gap-1.5">
-                          <div className="flex-1 flex items-center gap-1 p-0.5 bg-[#F4F4F5] border border-[#E4E4E7] h-9">
+                          <div className="flex-1 flex items-center gap-1 p-0.5 rounded-lg app-card h-9">
                             {(
                               [
                                 ['left', 'Izq.', AlignLeft],
@@ -716,10 +729,10 @@ export function CoverEditor({
                                 key={alignId}
                                 type="button"
                                 onClick={() => updateExtraTextStyle(item.id, { align: alignId })}
-                                className={`flex-1 h-full inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
+                                className={`flex-1 h-full rounded-md inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
                                   item.style.align === alignId
-                                    ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                                    : 'text-[#52525B] hover:text-[#18181B]'
+                                    ? 'bg-[#1D3557]/10 dark:bg-[#27272A] text-[#18181B] dark:text-white'
+                                    : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                                 }`}
                               >
                                 <Icon className="w-3.5 h-3.5" />
@@ -735,10 +748,10 @@ export function CoverEditor({
                             aria-pressed={Boolean(item.style.bold)}
                             aria-label={`Negrita para texto extra ${idx + 1}`}
                             title="Negrita"
-                            className={`h-9 w-9 shrink-0 inline-flex items-center justify-center border transition-colors ${
+                            className={`h-9 w-9 rounded-lg shrink-0 inline-flex items-center justify-center border transition-colors ${
                               item.style.bold
-                                ? 'bg-[#1D3557] text-white border-[#1D3557]'
-                                : 'bg-white text-[#52525B] border-[#D4D4D8] hover:text-[#18181B]'
+                                ? 'bg-[#1D3557] dark:bg-[#27272A] text-white border-[#1D3557] dark:border-zinc-500'
+                                : 'app-card text-[#52525B] dark:text-zinc-300 hover:text-[#18181B] dark:hover:text-white'
                             }`}
                           >
                             <Bold className="w-4 h-4" />
@@ -750,7 +763,7 @@ export function CoverEditor({
                         <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
                           <label
                             htmlFor={`extra-size-${item.id}`}
-                            className="font-medium text-[#52525B]"
+                            className="font-medium text-[#52525B] dark:text-zinc-300"
                           >
                             Tamaño
                           </label>
@@ -770,9 +783,9 @@ export function CoverEditor({
                                   });
                                 }
                               }}
-                              className="w-16 h-7 bg-white border border-[#D4D4D8] px-1.5 text-xs font-mono tabular-nums text-right text-[#18181B]"
+                              className="w-16 h-7 app-input px-1.5 text-xs font-mono tabular-nums text-right"
                             />
-                            <span className="font-mono text-[#71717A]">pt</span>
+                            <span className="font-mono text-[#52525B] dark:text-zinc-400">pt</span>
                           </div>
                         </div>
                         <input
@@ -785,7 +798,7 @@ export function CoverEditor({
                           onChange={(e) =>
                             updateExtraTextStyle(item.id, { sizePt: Number(e.target.value) })
                           }
-                          className="w-full accent-[#1D3557]"
+                          className="w-full accent-[#1D3557] dark:accent-zinc-300"
                         />
                       </div>
                     </div>
@@ -796,13 +809,13 @@ export function CoverEditor({
           </div>
 
           {/* Multiple Logos Section */}
-          <div className="pt-4 border-t border-[#E4E4E7] space-y-3">
+          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <span className="block text-xs font-medium text-[#52525B]">
+                <span className="block text-xs font-medium text-[#52525B] dark:text-zinc-300">
                   Logotipos en la carátula ({cover.logos.length})
                 </span>
-                <span className="text-xs text-[#71717A]">
+                <span className="text-xs text-[#52525B] dark:text-zinc-400">
                   Sube uno o varios y ajusta su tamaño y alineación
                 </span>
               </div>
@@ -817,7 +830,7 @@ export function CoverEditor({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Agregar logotipo</span>
@@ -829,18 +842,18 @@ export function CoverEditor({
                 {cover.logos.map((logo) => (
                   <div
                     key={logo.id}
-                    className="bg-white border border-[#E4E4E7] p-3 space-y-3"
+                    className="app-panel p-3 space-y-3"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 bg-[#FAFAFA] border border-[#F0F0F2] flex items-center justify-center shrink-0 overflow-hidden p-1">
+                        <div className="w-10 h-10 bg-white dark:bg-[#0C0C0F] rounded-md border border-zinc-200 dark:border-zinc-700 flex items-center justify-center shrink-0 overflow-hidden p-1">
                           <img
                             src={logo.dataUrl}
                             alt={logo.name}
                             className="max-w-full max-h-full object-contain"
                           />
                         </div>
-                        <span className="text-xs font-medium text-[#18181B] truncate">
+                        <span className="text-xs font-medium text-[#18181B] dark:text-white truncate">
                           {logo.name}
                         </span>
                       </div>
@@ -848,7 +861,7 @@ export function CoverEditor({
                         type="button"
                         onClick={() => removeLogo(logo.id)}
                         aria-label={`Quitar logotipo ${logo.name}`}
-                        className="p-1.5 text-[#71717A] hover:text-[#B91C1C] shrink-0"
+                        className="p-1.5 text-[#52525B] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400 shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -857,14 +870,17 @@ export function CoverEditor({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                       <div>
                         {(() => {
-                          const wrappable = getWrappableSingleLogo(cover.logos);
-                          const maxGroupMm = wrappable
-                            ? Math.min(171.9 * 0.62, 171.9 - 32)
-                            : activeLogoGroups <= 1
-                              ? 171.9
-                              : activeLogoGroups === 2
-                                ? 171.9 * 0.48
-                                : 171.9 * 0.32;
+                          const isCorner = isCornerLogoAlign(logo.align);
+                          const wrappable = !isCorner ? getWrappableSingleLogo(cover.logos) : null;
+                          const maxGroupMm = isCorner
+                            ? 171.9 * 0.46
+                            : wrappable
+                              ? Math.min(171.9 * 0.62, 171.9 - 32)
+                              : activeLogoGroups <= 1
+                                ? 171.9
+                                : activeLogoGroups === 2
+                                  ? 171.9 * 0.48
+                                  : 171.9 * 0.32;
                           const sameZone = cover.logos.filter((l) => l.align === logo.align).length;
                           const maxW =
                             sameZone === 1
@@ -872,7 +888,7 @@ export function CoverEditor({
                               : Math.max(14, (maxGroupMm - (sameZone - 1) * 3.5) / sameZone);
                           const box = computeLogoBoxMm(logo.sizeMm, logo.aspectRatio, maxW);
                           return (
-                            <div className="flex items-center justify-between text-[11px] text-[#52525B] mb-1 gap-2">
+                            <div className="flex items-center justify-between text-[11px] text-[#52525B] dark:text-zinc-300 mb-1 gap-2">
                               <label htmlFor={`logo-size-${logo.id}`}>Tamaño</label>
                               <span className="font-mono tabular-nums text-right">
                                 {Math.round(box.heightMm)} mm
@@ -891,36 +907,65 @@ export function CoverEditor({
                           onChange={(e) =>
                             updateLogo(logo.id, { sizeMm: Number(e.target.value) })
                           }
-                          className="w-full accent-[#1D3557]"
+                          className="w-full accent-[#1D3557] dark:accent-zinc-300"
                         />
                       </div>
 
                       <div>
-                        <span className="block text-[11px] text-[#52525B] mb-1">Posición</span>
-                        <div className="flex items-center gap-1 p-0.5 bg-[#F4F4F5] border border-[#E4E4E7]">
-                          {(
-                            [
-                              ['left', 'Izq.', AlignLeft],
-                              ['center', 'Centro', AlignCenter],
-                              ['right', 'Der.', AlignRight],
-                            ] as Array<[LogoAlign, string, typeof AlignLeft]>
-                          ).map(([align, label, Icon]) => (
-                            <button
-                              key={align}
-                              type="button"
-                              onClick={() => updateLogo(logo.id, { align })}
-                              aria-label={`Alinear ${logo.name} a ${label}`}
-                              aria-pressed={logo.align === align}
-                              className={`flex-1 inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                                logo.align === align
-                                  ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                                  : 'text-[#52525B] hover:text-[#18181B]'
-                              }`}
-                            >
-                              <Icon className="w-3 h-3" />
-                              <span>{label}</span>
-                            </button>
-                          ))}
+                        <span className="block text-[11px] text-[#52525B] dark:text-zinc-300 mb-1">Posición</span>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1 p-0.5 rounded-lg app-card">
+                            {(
+                              [
+                                ['left', 'Izq.', AlignLeft],
+                                ['center', 'Centro', AlignCenter],
+                                ['right', 'Der.', AlignRight],
+                              ] as Array<[LogoAlign, string, typeof AlignLeft]>
+                            ).map(([align, label, Icon]) => (
+                              <button
+                                key={align}
+                                type="button"
+                                onClick={() => updateLogo(logo.id, { align })}
+                                aria-label={`Alinear ${logo.name} a ${label}`}
+                                aria-pressed={logo.align === align}
+                                className={`flex-1 inline-flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                  logo.align === align
+                                    ? 'bg-[#1D3557]/10 dark:bg-[#27272A] text-[#18181B] dark:text-white'
+                                    : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
+                                }`}
+                              >
+                                <Icon className="w-3 h-3" />
+                                <span>{label}</span>
+                              </button>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg app-card">
+                            {(
+                              [
+                                ['top-left', 'Sup. izq.', 'Extremo izquierdo superior', CornerUpLeft],
+                                ['top-right', 'Sup. der.', 'Extremo derecho superior', CornerUpRight],
+                                ['bottom-left', 'Inf. izq.', 'Extremo izquierdo inferior', CornerDownLeft],
+                                ['bottom-right', 'Inf. der.', 'Extremo derecho inferior', CornerDownRight],
+                              ] as Array<[LogoAlign, string, string, typeof AlignLeft]>
+                            ).map(([align, label, ariaDetail, Icon]) => (
+                              <button
+                                key={align}
+                                type="button"
+                                onClick={() => updateLogo(logo.id, { align })}
+                                aria-label={`Colocar ${logo.name} en ${ariaDetail}`}
+                                title={ariaDetail}
+                                aria-pressed={logo.align === align}
+                                className={`inline-flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                  logo.align === align
+                                    ? 'bg-[#1D3557]/10 dark:bg-[#27272A] text-[#18181B] dark:text-white'
+                                    : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
+                                }`}
+                              >
+                                <Icon className="w-3 h-3" />
+                                <span>{label}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -931,7 +976,7 @@ export function CoverEditor({
           </div>
 
           <div>
-            <label htmlFor="cover-instr" className="block text-xs font-medium text-[#52525B] mb-1.5">
+            <label htmlFor="cover-instr" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
               Instrucciones generales
             </label>
             <textarea
@@ -939,12 +984,12 @@ export function CoverEditor({
               rows={3}
               value={cover.instructions}
               onChange={(e) => update('instructions', e.target.value)}
-              className="w-full bg-white border border-[#D4D4D8] p-3 text-sm leading-relaxed"
+              className="w-full app-input p-3 text-sm leading-relaxed"
             />
           </div>
 
           <div>
-            <label htmlFor="cover-as-instr" className="block text-xs font-medium text-[#52525B] mb-1.5">
+            <label htmlFor="cover-as-instr" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
               Instrucciones para la hoja de alveolos (página 2)
             </label>
             <textarea
@@ -952,15 +997,15 @@ export function CoverEditor({
               rows={2}
               value={cover.answerSheetInstructions}
               onChange={(e) => update('answerSheetInstructions', e.target.value)}
-              className="w-full bg-white border border-[#D4D4D8] p-3 text-sm leading-relaxed"
+              className="w-full app-input p-3 text-sm leading-relaxed"
             />
           </div>
 
-          <div className="pt-2 border-t border-[#E4E4E7] space-y-3">
-            <span className="block text-xs font-medium text-[#52525B]">
+          <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+            <span className="block text-xs font-medium text-[#52525B] dark:text-zinc-300">
               Campos a llenar por el estudiante
             </span>
-            <div className="flex flex-wrap gap-x-5 gap-y-2.5 text-sm text-[#18181B]">
+            <div className="flex flex-wrap gap-x-5 gap-y-2.5 text-sm text-[#18181B] dark:text-white">
               {cover.studentFields.map((field) => (
                 <label key={field.id} className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -974,6 +1019,7 @@ export function CoverEditor({
                         )
                       )
                     }
+                    className="accent-[#1D3557] dark:accent-zinc-300"
                   />
                   <span>{field.label}</span>
                 </label>
@@ -983,6 +1029,7 @@ export function CoverEditor({
                   type="checkbox"
                   checked={cover.showVersionCode}
                   onChange={(e) => update('showVersionCode', e.target.checked)}
+                  className="accent-[#1D3557] dark:accent-zinc-300"
                 />
                 <span>Código de versión</span>
               </label>
@@ -991,9 +1038,9 @@ export function CoverEditor({
         </div>
       </div>
 
-      {/* Right: Real jsPDF cover sheet preview (exact exported Page 1) */}
-      <div className="lg:col-span-6 lg:sticky lg:top-8">
-        <div className="text-xs text-[#71717A] mb-2.5 flex items-center justify-between gap-2">
+      {/* Right: Real jsPDF cover sheet preview (strictly light paper) */}
+      <div className="lg:col-span-6 lg:sticky lg:top-24">
+        <div className="text-xs text-[#52525B] dark:text-zinc-300 mb-2.5 flex items-center justify-between gap-2">
           <span>Vista previa — Página 1</span>
           <span className="font-mono tabular-nums">
             {generatingPdf && previewPdfBytes ? 'Actualizando PDF…' : paperLabel}

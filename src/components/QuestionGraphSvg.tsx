@@ -13,6 +13,28 @@ interface QuestionGraphSvgProps {
  * Consumes the exact same `GraphScene` primitives as `pdfGraph.ts`
  * so live previews match the exported PDF 1:1.
  */
+function adaptSvgColor(hex: string | undefined): string | undefined {
+  if (!hex) return hex;
+  switch (hex.toUpperCase()) {
+    case '#18181B':
+      return 'var(--svg-ink, #18181B)';
+    case '#52525B':
+      return 'var(--svg-muted, #52525B)';
+    case '#1D3557':
+      return 'var(--svg-navy, #1D3557)';
+    case '#FFFFFF':
+      return 'var(--svg-paper, #FFFFFF)';
+    case '#E4E4E7':
+      return 'var(--svg-grid, #E4E4E7)';
+    case '#D4D4D8':
+      return 'var(--svg-border, #D4D4D8)';
+    case '#E2E8F0':
+      return 'var(--svg-shade, #E2E8F0)';
+    default:
+      return hex;
+  }
+}
+
 export function QuestionGraphSvg({
   graph,
   className = '',
@@ -51,8 +73,8 @@ export function QuestionGraphSvg({
               y={prim.y}
               width={prim.w}
               height={prim.h}
-              fill={prim.fill ?? 'none'}
-              stroke={prim.stroke ?? 'none'}
+              fill={adaptSvgColor(prim.fill) ?? 'none'}
+              stroke={adaptSvgColor(prim.stroke) ?? 'none'}
               strokeWidth={prim.strokeWidth ?? 0.5}
             />
           );
@@ -64,7 +86,7 @@ export function QuestionGraphSvg({
             <polygon
               key={idx}
               points={pts}
-              fill={prim.fill}
+              fill={adaptSvgColor(prim.fill)}
               stroke="none"
             />
           );
@@ -77,7 +99,7 @@ export function QuestionGraphSvg({
               key={idx}
               points={pts}
               fill="none"
-              stroke={prim.stroke}
+              stroke={adaptSvgColor(prim.stroke)}
               strokeWidth={prim.strokeWidth}
               strokeDasharray={prim.dashed ? '2.6 1.8' : undefined}
               strokeLinecap="round"
@@ -95,7 +117,7 @@ export function QuestionGraphSvg({
               y1={prim.y1}
               x2={prim.x2}
               y2={prim.y2}
-              stroke={prim.stroke}
+              stroke={adaptSvgColor(prim.stroke)}
               strokeWidth={prim.strokeWidth}
               strokeDasharray={prim.dashed ? '2.2 1.6' : undefined}
               strokeLinecap="round"
@@ -110,8 +132,8 @@ export function QuestionGraphSvg({
               cx={prim.cx}
               cy={prim.cy}
               r={prim.r}
-              fill={prim.fill ?? 'none'}
-              stroke={prim.stroke ?? 'none'}
+              fill={adaptSvgColor(prim.fill) ?? 'none'}
+              stroke={adaptSvgColor(prim.stroke) ?? 'none'}
               strokeWidth={prim.strokeWidth ?? 0.6}
             />
           );
@@ -125,7 +147,7 @@ export function QuestionGraphSvg({
             x={prim.x}
             y={prim.y}
             textAnchor={textAnchor}
-            fill={prim.color}
+            fill={adaptSvgColor(prim.color)}
             fontSize={prim.fontSize}
             fontStyle={prim.italic ? 'italic' : 'normal'}
             fontFamily="EB Garamond, Georgia, Times New Roman, serif"

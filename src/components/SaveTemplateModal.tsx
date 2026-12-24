@@ -67,13 +67,13 @@ export function SaveTemplateModal({
         e.preventDefault();
         onCancel();
       }}
-      className="backdrop:bg-[#18181B]/35 bg-white text-[#18181B] border border-[#E4E4E7] p-0 w-full max-w-md m-auto paper-sheet"
+      className="backdrop:bg-black/50 dark:backdrop:bg-black/75 app-modal text-[#18181B] dark:text-white p-0 w-full max-w-md m-auto"
     >
       <form onSubmit={handleSubmit} className="p-6 space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold tracking-tight text-[#18181B]">{title}</h2>
-            <p className="mt-1 text-xs text-[#71717A] leading-relaxed">
+            <h2 className="text-lg font-semibold tracking-tight text-[#18181B] dark:text-white">{title}</h2>
+            <p className="mt-1 text-xs text-[#71717A] dark:text-zinc-400 leading-relaxed">
               Quedará disponible en la galería de plantillas para reutilizarla cuando quieras.
             </p>
           </div>
@@ -81,7 +81,7 @@ export function SaveTemplateModal({
             type="button"
             onClick={onCancel}
             aria-label="Cerrar diálogo"
-            className="text-[#71717A] hover:text-[#18181B] p-1 -m-1 transition-colors"
+            className="text-[#71717A] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white p-1 -m-1 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -89,7 +89,7 @@ export function SaveTemplateModal({
 
         <div className="space-y-4">
           <div>
-            <label htmlFor="tpl-save-name" className="block text-xs font-medium text-[#52525B] mb-1.5">
+            <label htmlFor="tpl-save-name" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
               Nombre de la plantilla
             </label>
             <input
@@ -100,14 +100,14 @@ export function SaveTemplateModal({
                 setName(e.target.value);
                 if (error) setError('');
               }}
-              placeholder={kind === 'cover' ? 'Ej. Carátula institucional' : 'Ej. Parcial de Álgebra'}
+              placeholder={kind === 'cover' ? 'Ej. Carátula institucional' : 'Ej. Parcial multidisciplinario'}
               autoFocus
-              className="w-full h-10 bg-white border border-[#D4D4D8] px-3 text-sm text-[#18181B]"
+              className="app-input w-full h-10 px-3 text-sm"
             />
           </div>
 
           <div>
-            <label htmlFor="tpl-save-desc" className="block text-xs font-medium text-[#52525B] mb-1.5">
+            <label htmlFor="tpl-save-desc" className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
               Descripción breve (opcional)
             </label>
             <textarea
@@ -116,21 +116,21 @@ export function SaveTemplateModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Ej. Incluye marco doble, logotipo y dos secciones."
-              className="w-full bg-white border border-[#D4D4D8] p-3 text-sm text-[#18181B] leading-relaxed"
+              className="app-input w-full p-3 text-sm leading-relaxed"
             />
           </div>
 
           {!lockKind && (
             <fieldset className="space-y-2">
-              <legend className="text-xs font-medium text-[#52525B]">
+              <legend className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
                 ¿Qué deseas guardar?
               </legend>
               <div className="grid grid-cols-1 gap-2">
                 <label
-                  className={`flex items-start gap-3 p-3 border cursor-pointer transition-colors ${
+                  className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
                     kind === 'exam'
-                      ? 'border-[#1D3557] bg-[#F8FAFC]'
-                      : 'border-[#E4E4E7] bg-white hover:border-[#A1A1AA]'
+                      ? 'border-[#1D3557] dark:border-zinc-500 bg-[#1D3557]/5 dark:bg-[#27272A]'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181D] hover:border-zinc-300 dark:hover:border-zinc-700'
                   }`}
                 >
                   <input
@@ -138,21 +138,21 @@ export function SaveTemplateModal({
                     name="tpl-kind"
                     checked={kind === 'exam'}
                     onChange={() => setKind('exam')}
-                    className="mt-0.5 accent-[#1D3557]"
+                    className="mt-0.5 accent-[#1D3557] dark:accent-zinc-300"
                   />
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#18181B]">Examen completo</div>
-                    <div className="text-xs text-[#71717A] tabular-nums">
+                    <div className="text-sm font-medium text-[#18181B] dark:text-white">Examen completo</div>
+                    <div className="text-xs text-[#71717A] dark:text-zinc-400 tabular-nums">
                       Carátula y {questionCount} {questionCount === 1 ? 'reactivo' : 'reactivos'} con sus ajustes.
                     </div>
                   </div>
                 </label>
 
                 <label
-                  className={`flex items-start gap-3 p-3 border cursor-pointer transition-colors ${
+                  className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
                     kind === 'cover'
-                      ? 'border-[#1D3557] bg-[#F8FAFC]'
-                      : 'border-[#E4E4E7] bg-white hover:border-[#A1A1AA]'
+                      ? 'border-[#1D3557] dark:border-zinc-500 bg-[#1D3557]/5 dark:bg-[#27272A]'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181D] hover:border-zinc-300 dark:hover:border-zinc-700'
                   }`}
                 >
                   <input
@@ -160,11 +160,11 @@ export function SaveTemplateModal({
                     name="tpl-kind"
                     checked={kind === 'cover'}
                     onChange={() => setKind('cover')}
-                    className="mt-0.5 accent-[#1D3557]"
+                    className="mt-0.5 accent-[#1D3557] dark:accent-zinc-300"
                   />
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#18181B]">Solo diseño de carátula</div>
-                    <div className="text-xs text-[#71717A]">
+                    <div className="text-sm font-medium text-[#18181B] dark:text-white">Solo diseño de carátula</div>
+                    <div className="text-xs text-[#71717A] dark:text-zinc-400">
                       Tipografía, estilo, logotipos, instrucciones y campos del estudiante.
                     </div>
                   </div>
@@ -175,7 +175,7 @@ export function SaveTemplateModal({
         </div>
 
         {error && (
-          <p role="alert" className="text-xs font-medium text-[#B91C1C]">
+          <p role="alert" className="text-xs font-medium text-[#B91C1C] dark:text-rose-300">
             {error}
           </p>
         )}
@@ -184,13 +184,13 @@ export function SaveTemplateModal({
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-[#52525B] border border-[#E4E4E7] hover:text-[#18181B] hover:border-[#A1A1AA] transition-colors whitespace-nowrap shrink-0"
+            className="app-panel px-4 py-2 text-sm font-medium text-[#18181B] dark:text-white hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors whitespace-nowrap shrink-0"
           >
             Cancelar
           </button>
           <button
             type="submit"
-            className="px-4 py-2 text-sm font-medium bg-[#1D3557] text-white hover:bg-[#142640] transition-colors whitespace-nowrap shrink-0"
+            className="rounded-lg px-4 py-2 text-sm font-medium bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-700 text-white hover:bg-[#142640] dark:hover:bg-[#3F3F46] transition-colors whitespace-nowrap shrink-0"
           >
             Guardar plantilla
           </button>

@@ -41,36 +41,36 @@ export function ConfirmModal({
         e.preventDefault();
         onCancel();
       }}
-      className="backdrop:bg-[#18181B]/35 bg-white text-[#18181B] border border-[#E4E4E7] p-0 w-full max-w-md m-auto paper-sheet"
+      className="backdrop:bg-black/50 dark:backdrop:bg-black/75 app-modal text-[#18181B] dark:text-white p-0 w-full max-w-md m-auto"
     >
       <div className="p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-[#18181B] dark:text-white">{title}</h2>
           <button
             type="button"
             onClick={onCancel}
             aria-label="Cerrar diálogo"
-            className="text-[#71717A] hover:text-[#18181B] p-1 -m-1 transition-colors"
+            className="text-[#71717A] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white p-1 -m-1 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="mt-2 text-sm text-[#52525B] leading-relaxed">{description}</p>
+        <p className="mt-2 text-sm text-[#52525B] dark:text-zinc-300 leading-relaxed">{description}</p>
         <div className="mt-6 flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-[#52525B] border border-[#E4E4E7] hover:text-[#18181B] hover:border-[#A1A1AA] transition-colors whitespace-nowrap shrink-0"
+            className="app-panel px-4 py-2 text-sm font-medium text-[#18181B] dark:text-white hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors whitespace-nowrap shrink-0"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium text-white transition-colors whitespace-nowrap shrink-0 ${
+            className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors whitespace-nowrap shrink-0 ${
               destructive
                 ? 'bg-[#B91C1C] hover:bg-[#991B1B]'
-                : 'bg-[#1D3557] hover:bg-[#142640]'
+                : 'bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-700 hover:bg-[#142640] dark:hover:bg-[#3F3F46]'
             }`}
           >
             {confirmLabel}

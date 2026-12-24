@@ -120,7 +120,7 @@ export function PdfPageCanvas({
   if (error) {
     return (
       <div
-        className={`w-full ${aspectClass} bg-white border border-[#E4E4E7] flex items-center justify-center p-6 text-center text-xs text-[#991B1B] ${className}`}
+        className={`pdf-sheet-isolated w-full ${aspectClass} bg-white border border-[#E4E4E7] flex items-center justify-center p-6 text-center text-xs text-[#991B1B] ${className}`}
       >
         {error}
       </div>
@@ -130,7 +130,7 @@ export function PdfPageCanvas({
   if (pdfDoc && numPages > 0 && pagesToRender.length === 0) {
     return (
       <div
-        className={`w-full ${aspectClass} bg-white border border-[#E4E4E7] paper-sheet flex items-center justify-center p-6 text-center text-xs text-[#71717A] ${className}`}
+        className={`pdf-sheet-isolated w-full ${aspectClass} bg-white border border-[#E4E4E7] paper-sheet flex items-center justify-center p-6 text-center text-xs text-[#71717A] ${className}`}
       >
         Esta sección no tiene páginas en el PDF generado.
       </div>
@@ -140,7 +140,7 @@ export function PdfPageCanvas({
   if (!pdfDoc || pagesToRender.length === 0) {
     return (
       <div
-        className={`w-full ${aspectClass} bg-white border border-[#E4E4E7] paper-sheet flex items-center justify-center text-xs text-[#71717A] gap-2 ${className}`}
+        className={`pdf-sheet-isolated w-full ${aspectClass} bg-white border border-[#E4E4E7] paper-sheet flex items-center justify-center text-xs text-[#71717A] gap-2 ${className}`}
       >
         <Loader2 className="w-4 h-4 animate-spin text-[#1D3557]" />
         <span>Generando vista previa…</span>
@@ -221,7 +221,7 @@ function SinglePdfCanvasPage({
   return (
     <div
       data-pdf-page={pageNumber}
-      className="bg-white border border-[#E4E4E7] paper-sheet overflow-hidden"
+      className="pdf-sheet-isolated bg-white border border-[#E4E4E7] paper-sheet overflow-hidden"
     >
       <canvas
         ref={canvasRef}

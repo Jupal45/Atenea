@@ -793,8 +793,26 @@ export function evaluateGraphExpression(raw: string, x: number): number | null {
   return val;
 }
 
+/** Extracts the constant RHS of a vertical line equation `x = c`, if applicable. */
+export function extractVerticalLineExpr(raw: string): string | null {
+  const m = raw.trim().match(/^[xX]\s*=\s*(.+)$/);
+  if (!m) return null;
+  const rhs = m[1].trim();
+  if (!rhs) return null;
+  const tokens = tokenizeGraphExpr(rhs);
+  if (!tokens) return null;
+  if (tokens.some((t) => t.type === 'ident' && (t.name === 'x' || t.name === 'y'))) {
+    return null;
+  }
+  return rhs;
+}
+
 /** Validates whether an expression string parses cleanly at sample points. */
 export function isValidGraphExpression(raw: string): boolean {
+  const vertExpr = extractVerticalLineExpr(raw);
+  if (vertExpr !== null) {
+    return evaluateGraphExpression(vertExpr, 0) !== null;
+  }
   const tokens = tokenizeGraphExpr(raw);
   if (!tokens) return false;
   for (const sx of [0.5, 1.25, -0.75, 2.3]) {
@@ -841,6 +859,26 @@ export function findCurveIntersections(
   xMin: number,
   xMax: number
 ): Array<{ x: number; y: number }> {
+  const vertA = extractVerticalLineExpr(exprA);
+  const vertB = extractVerticalLineExpr(exprB);
+  if (vertA !== null && vertB !== null) return [];
+  if (vertA !== null) {
+    const x0 = evaluateGraphExpression(vertA, 0);
+    if (x0 !== null && Number.isFinite(x0) && x0 >= xMin - 1e-6 && x0 <= xMax + 1e-6) {
+      const y0 = evaluateGraphExpression(exprB, x0);
+      return y0 !== null && Number.isFinite(y0) ? [{ x: x0, y: y0 }] : [];
+    }
+    return [];
+  }
+  if (vertB !== null) {
+    const x0 = evaluateGraphExpression(vertB, 0);
+    if (x0 !== null && Number.isFinite(x0) && x0 >= xMin - 1e-6 && x0 <= xMax + 1e-6) {
+      const y0 = evaluateGraphExpression(exprA, x0);
+      return y0 !== null && Number.isFinite(y0) ? [{ x: x0, y: y0 }] : [];
+    }
+    return [];
+  }
+
   const out: Array<{ x: number; y: number }> = [];
   const samples = 240;
   const dx = (xMax - xMin) / samples;
@@ -1229,6 +1267,26 @@ export function buildGraphScene(graph: QuestionGraph): GraphScene {
     if (!curve.expression.trim()) continue;
     const stroke = COLOR_MAP[curve.color ?? 'black'] ?? '#18181B';
     const dashed = curve.style === 'dashed';
+
+    const vertExpr = extractVerticalLineExpr(curve.expression);
+    if (vertExpr !== null) {
+      const x0 = evaluateGraphExpression(vertExpr, 0);
+      if (x0 !== null && Number.isFinite(x0) && x0 >= xMin - 1e-6 && x0 <= xMax + 1e-6) {
+        const sx = toSx(x0);
+        p.push({
+          kind: 'polyline',
+          points: [
+            { x: sx, y: toSy(yMax) },
+            { x: sx, y: toSy(yMin) },
+          ],
+          stroke,
+          strokeWidth: 1.1,
+          dashed,
+        });
+      }
+      continue;
+    }
+
     let segment: GraphScenePoint[] = [];
     let prevWx: number | null = null;
     let prevWy: number | null = null;

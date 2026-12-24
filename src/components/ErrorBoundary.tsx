@@ -56,21 +56,21 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     const card = (
-      <div className="bg-white border border-[#E4E4E7] p-8 max-w-lg w-full mx-auto text-center space-y-4">
-        <div className="inline-flex items-center justify-center w-10 h-10 bg-[#FEF2F2] text-[#B91C1C] mx-auto">
+      <div className="app-card p-8 max-w-lg w-full mx-auto text-center space-y-4">
+        <div className="rounded-lg inline-flex items-center justify-center w-10 h-10 bg-[#FEF2F2] dark:bg-[#1C1214] border border-transparent dark:border-red-900/50 text-[#B91C1C] dark:text-rose-300 mx-auto">
           <AlertCircle className="w-5 h-5" />
         </div>
         <div className="space-y-1.5">
-          <h2 className="text-base font-semibold text-[#18181B]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-white">
             {this.props.title ?? 'Ocurrió un problema al cargar esta sección'}
           </h2>
-          <p className="text-sm text-[#52525B] leading-relaxed">
+          <p className="text-sm text-[#52525B] dark:text-zinc-300 leading-relaxed">
             {this.props.description ??
               'Tus datos siguen guardados en este navegador. Puedes reintentar o volver a la galería.'}
           </p>
         </div>
         {this.state.errorMessage && (
-          <p className="text-[11px] font-mono text-[#71717A] bg-[#FAFAFA] border border-[#E4E4E7] px-3 py-2 break-words text-left">
+          <p className="app-panel text-[11px] font-mono text-[#71717A] dark:text-zinc-400 px-3 py-2 break-words text-left">
             {this.state.errorMessage}
           </p>
         )}
@@ -78,7 +78,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <button
             type="button"
             onClick={this.handleRetry}
-            className="inline-flex items-center gap-1.5 h-9 px-4 bg-[#1D3557] text-white text-xs font-medium hover:bg-[#142640] transition-colors"
+            className="rounded-lg inline-flex items-center gap-1.5 h-9 px-4 bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-700 text-white text-xs font-medium hover:bg-[#142640] dark:hover:bg-[#3F3F46] transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{this.props.resetLabel ?? 'Reintentar'}</span>
@@ -90,7 +90,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 this.setState({ hasError: false, errorMessage: '' });
                 this.props.onBack?.();
               }}
-              className="inline-flex items-center gap-1.5 h-9 px-4 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] transition-colors"
+              className="app-panel inline-flex items-center gap-1.5 h-9 px-4 text-xs font-medium text-[#18181B] dark:text-white hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{this.props.backLabel ?? 'Volver a la galería'}</span>
@@ -102,7 +102,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     if (this.props.fullScreen) {
       return (
-        <main className="min-h-screen bg-[#FAFAFA] flex items-center justify-center px-6 py-10">
+        <main className="min-h-screen app-canvas flex items-center justify-center px-6 py-10">
           {card}
         </main>
       );

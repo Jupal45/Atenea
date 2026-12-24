@@ -1,6 +1,23 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Box, Copy, Link2, OctagonAlert, Plus, Trash2, TrendingUp } from 'lucide-react';
-import type { GeometryFigureId, OptionLetter, Question } from '../types/exam';
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Box,
+  Calculator,
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FileText,
+  Link2,
+  Lock,
+  OctagonAlert,
+  Plus,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
+import type { ExamSubjectMode, GeometryFigureId, OptionLetter, Question } from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
 import { DEFAULT_STOP_MESSAGE } from '../lib/coverStyle';
 import { createDefaultQuestionFigure, getFigureDef } from '../lib/geometryCatalog';
@@ -27,14 +44,29 @@ import { QuestionGraphSvg } from './QuestionGraphSvg';
 interface QuestionEditorProps {
   questions: Question[];
   optionCount: 4 | 5;
+  subjectMode?: ExamSubjectMode;
+  subjectName?: string;
+  onChangeSubjectFocus?: (subjectMode: ExamSubjectMode, subjectName?: string) => void;
   onChange: (next: Question[]) => void;
 }
 
-export function QuestionEditor({ questions, optionCount, onChange }: QuestionEditorProps) {
+type QuickQuestionPreset = 'mcq' | 'reading' | 'tf' | 'open' | 'math' | 'figure' | 'graph';
+
+export function QuestionEditor({
+  questions,
+  optionCount,
+  subjectMode = 'mixed',
+  subjectName,
+  onChangeSubjectFocus,
+  onChange,
+}: QuestionEditorProps) {
   const [selectedId, setSelectedId] = useState<string | null>(questions[0]?.id ?? null);
   const [previewTick, setPreviewTick] = useState(1);
   const [figureGalleryOpen, setFigureGalleryOpen] = useState(false);
   const [graphGalleryOpen, setGraphGalleryOpen] = useState(false);
+  const [expandedContextIds, setExpandedContextIds] = useState<Record<string, boolean>>({});
+  const [expandedMathIds, setExpandedMathIds] = useState<Record<string, boolean>>({});
+  const [showNumericToolsInOther, setShowNumericToolsInOther] = useState<Record<string, boolean>>({});
 
   const activeQuestion =
     questions.find((q) => q.id === selectedId) ?? questions[0] ?? null;
@@ -70,11 +102,49 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
     );
   }, [activeQuestion]);
 
-  const handleAdd = () => {
-    const q = createBlankQuestion();
+  const handleAddPreset = (preset: QuickQuestionPreset) => {
+    const q = createBlankQuestion(subjectMode, subjectName);
+    if (preset === 'mcq') {
+      q.answerMode = 'manual';
+      q.statement = '';
+    } else if (preset === 'reading') {
+      q.answerMode = 'manual';
+      q.contextTitle = 'Texto de referencia';
+      q.contextText = '';
+      setExpandedContextIds((prev) => ({ ...prev, [q.id]: true }));
+    } else if (preset === 'tf') {
+      q.answerMode = 'manual';
+      q.manualOptions = [
+        { letter: 'A', text: 'Verdadero' },
+        { letter: 'B', text: 'Falso' },
+        { letter: 'C', text: '' },
+        { letter: 'D', text: '' },
+        { letter: 'E', text: '' },
+      ];
+      q.manualCorrect = 'A';
+    } else if (preset === 'open') {
+      q.answerMode = 'open';
+      q.workSpaceLines = 4;
+    } else if (preset === 'math') {
+      q.answerMode = 'auto';
+      setExpandedMathIds((prev) => ({ ...prev, [q.id]: true }));
+    } else if (preset === 'figure') {
+      q.answerMode = 'auto';
+      q.statement = 'Calcula el área de la siguiente figura:';
+      q.figure = createDefaultQuestionFigure('rectangle');
+    } else if (preset === 'graph') {
+      q.answerMode = 'auto';
+      q.statement = 'Analiza la función representada en la gráfica:';
+      setExpandedMathIds((prev) => ({ ...prev, [q.id]: true }));
+    }
     const next = [...questions, q];
     onChange(next);
     setSelectedId(q.id);
+    if (preset === 'figure') {
+      setFigureGalleryOpen(true);
+    } else if (preset === 'graph') {
+      setGraphGalleryOpen(true);
+    }
   };
 
   const handleAddSection = () => {
@@ -86,8 +156,9 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
             idx === questions.length - 1 ? { ...q, stopAfter: true } : q
           )
         : [];
-    const nextQ = createBlankQuestion();
+    const nextQ = createBlankQuestion(subjectMode, subjectName);
     nextQ.sectionTitle = `Sección ${sectionNum}`;
+    nextQ.answerMode = subjectMode === 'math' ? 'auto' : 'manual';
     const next = [...updatedPrev, nextQ];
     onChange(next);
     setSelectedId(nextQ.id);
@@ -123,12 +194,137 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
     onChange(next);
   };
 
+  const applyTrueFalseOptions = (q: Question) => {
+    handleUpdate(q.id, {
+      answerMode: 'manual',
+      manualOptions: [
+        { letter: 'A', text: 'Verdadero' },
+        { letter: 'B', text: 'Falso' },
+        { letter: 'C', text: '' },
+        { letter: 'D', text: '' },
+        { letter: 'E', text: '' },
+      ],
+      manualCorrect: q.manualCorrect === 'B' ? 'B' : 'A',
+    });
+  };
+
+  const hasContext = Boolean(
+    activeQuestion && (activeQuestion.contextTitle?.trim() || activeQuestion.contextText?.trim())
+  );
+  const showContextCard = Boolean(
+    activeQuestion &&
+      (hasContext || expandedContextIds[activeQuestion.id])
+  );
+  const hasMath = Boolean(activeQuestion && activeQuestion.expression.length > 0);
+  const hasAnyMathTools = Boolean(
+    activeQuestion &&
+      (activeQuestion.expression.length > 0 || activeQuestion.figure || activeQuestion.graph)
+  );
+  const showMathCard = Boolean(
+    activeQuestion &&
+      (subjectMode === 'math' || hasMath || expandedMathIds[activeQuestion.id])
+  );
+  const showNumericToolsPanel = Boolean(
+    activeQuestion &&
+      (subjectMode !== 'other' || hasAnyMathTools || showNumericToolsInOther[activeQuestion.id])
+  );
+  const defaultAddPreset: QuickQuestionPreset = subjectMode === 'math' ? 'math' : 'mcq';
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-      {/* Left rail: question list */}
+    <div className="space-y-5">
+      {onChangeSubjectFocus ? (
+        <div className="app-panel px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
+              Enfoque del examen:
+            </span>
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800">
+              {(
+                [
+                  ['math', 'Solo Matemáticas'],
+                  ['other', 'Otra materia'],
+                  ['mixed', 'Mixto'],
+                ] as Array<[ExamSubjectMode, string]>
+              ).map(([modeId, label]) => (
+                <button
+                  key={modeId}
+                  type="button"
+                  onClick={() =>
+                    onChangeSubjectFocus(
+                      modeId,
+                      modeId === 'math'
+                        ? 'Matemáticas'
+                        : modeId === 'other'
+                          ? subjectName && subjectName !== 'Matemáticas' && subjectName !== 'Multidisciplinario'
+                            ? subjectName
+                            : 'Historia'
+                          : 'Multidisciplinario'
+                    )
+                  }
+                  aria-pressed={subjectMode === modeId}
+                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                    subjectMode === modeId
+                      ? 'bg-[#1D3557] dark:bg-[#27272A] text-white shadow-sm'
+                      : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {subjectMode === 'other' ? (
+            <label className="inline-flex items-center gap-2 text-xs text-[#52525B] dark:text-zinc-300">
+              <span className="whitespace-nowrap">Materia:</span>
+              <input
+                type="text"
+                aria-label="Materia exclusiva del examen"
+                value={subjectName ?? ''}
+                onChange={(e) => onChangeSubjectFocus('other', e.target.value)}
+                placeholder="Ej. Biología, Historia..."
+                className="h-8 w-48 app-input px-2.5 text-xs"
+              />
+            </label>
+          ) : (
+            <span className="text-xs text-[#52525B] dark:text-zinc-400">
+              {subjectMode === 'math'
+                ? 'Espacio exclusivo de matemáticas (variables, figuras y gráficas).'
+                : 'Herramientas combinadas para exámenes de varias materias.'}
+            </span>
+          )}
+        </div>
+      ) : (
+        <div
+          className="app-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+          data-focus-locked="true"
+        >
+          <div className="inline-flex items-center gap-2 text-xs">
+            <Lock className="w-3.5 h-3.5 text-[#52525B] dark:text-zinc-400 shrink-0" />
+            <span className="font-medium text-[#52525B] dark:text-zinc-300">
+              Enfoque del examen:
+            </span>
+            <span className="font-semibold text-[#18181B] dark:text-white">
+              {subjectMode === 'math'
+                ? 'Solo Matemáticas'
+                : subjectMode === 'other'
+                  ? subjectName?.trim()
+                    ? subjectName.trim()
+                    : 'Otra materia'
+                  : 'Mixto'}
+            </span>
+          </div>
+          <span className="text-[11px] text-[#71717A] dark:text-zinc-400">
+            Fijado al crear el examen (no se puede cambiar)
+          </span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      {/* Left rail: question list & quick presets */}
       <aside className="lg:col-span-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#18181B] tabular-nums">
+          <h2 className="text-sm font-semibold text-[#18181B] dark:text-white tabular-nums">
             Reactivos ({questions.length})
           </h2>
           <div className="flex items-center gap-1.5">
@@ -136,15 +332,15 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
               type="button"
               onClick={handleAddSection}
               title="Finalizar sección actual con hoja DETÉNGASE y empezar otra"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-[#D4D4D8] text-[#18181B] text-xs font-medium hover:border-[#1D3557] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg app-panel text-[#18181B] dark:text-white text-xs font-medium hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
             >
-              <OctagonAlert className="w-3.5 h-3.5 text-[#1D3557]" />
+              <OctagonAlert className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
               <span>Nueva sección</span>
             </button>
             <button
               type="button"
-              onClick={handleAdd}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1D3557] text-white text-xs font-medium hover:bg-[#142640] transition-colors whitespace-nowrap"
+              onClick={() => handleAddPreset(defaultAddPreset)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-600 text-white text-xs font-medium hover:bg-[#142640] dark:hover:bg-[#323238] transition-colors whitespace-nowrap shadow-sm"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Agregar reactivo</span>
@@ -152,14 +348,103 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
           </div>
         </div>
 
+        {/* Quick creation bar tailored to subject mode */}
+        <div className="app-panel p-2.5 space-y-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
+            {subjectMode === 'math'
+              ? 'Añadir reactivo matemático'
+              : subjectMode === 'other'
+                ? `Añadir reactivo (${subjectName?.trim() || 'materia'})`
+                : 'Añadir reactivo rápido'}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {subjectMode !== 'math' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleAddPreset('mcq')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                >
+                  <CheckSquare className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
+                  <span>Opción múltiple</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddPreset('reading')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                >
+                  <BookOpen className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
+                  <span>Lectura / caso</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddPreset('tf')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                >
+                  <span>V / F</span>
+                </button>
+              </>
+            )}
+
+            {subjectMode === 'math' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleAddPreset('math')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                >
+                  <Calculator className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
+                  <span>Operación aleatoria</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddPreset('figure')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                >
+                  <Box className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
+                  <span>Figura 2D/3D</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddPreset('graph')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                >
+                  <TrendingUp className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
+                  <span>Gráfica</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleAddPreset('open')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+            >
+              <FileText className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
+              <span>Abierta</span>
+            </button>
+
+            {subjectMode === 'mixed' && (
+              <button
+                type="button"
+                onClick={() => handleAddPreset('math')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+              >
+                <Calculator className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
+                <span>Matemática</span>
+              </button>
+            )}
+          </div>
+        </div>
+
         {questions.length === 0 ? (
-          <div className="border border-dashed border-[#D4D4D8] bg-white p-6 text-center">
-            <p className="text-sm text-[#52525B]">
-              Aún no hay reactivos. Agrega uno para diseñar una estructura matemática o un acertijo de texto fijo.
+          <div className="app-panel border-dashed p-6 text-center">
+            <p className="text-sm text-[#52525B] dark:text-zinc-300">
+              Aún no hay reactivos. Agrega uno de cualquier materia o usa las plantillas rápidas arriba.
             </p>
           </div>
         ) : (
-          <ul className="border-t border-[#E4E4E7] divide-y divide-[#E4E4E7]">
+          <ul className="app-card overflow-hidden divide-y divide-zinc-200 dark:divide-zinc-800">
             {questions.map((q, idx) => {
               const isSelected = activeQuestion?.id === q.id;
               const figRandomCount = q.figure?.paramConfigs
@@ -171,11 +456,13 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                 <li
                   key={q.id}
                   className={`transition-colors ${
-                    isSelected ? 'bg-white' : 'hover:bg-white/70'
+                    isSelected
+                      ? 'bg-zinc-100 dark:bg-[#27272A]'
+                      : 'hover:bg-zinc-50 dark:hover:bg-white/[0.04]'
                   }`}
                 >
                   {q.sectionTitle?.trim() && (
-                    <div className="px-3.5 pt-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#1D3557]">
+                    <div className="px-3.5 pt-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#1D3557] dark:text-zinc-300">
                       {q.sectionTitle.trim()}
                     </div>
                   )}
@@ -188,29 +475,51 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                       <div className="flex items-center gap-2">
                         <span
                           className={`font-mono text-xs font-semibold tabular-nums ${
-                            isSelected ? 'text-[#1D3557]' : 'text-[#71717A]'
+                            isSelected ? 'text-[#1D3557] dark:text-white' : 'text-[#71717A] dark:text-zinc-500'
                           }`}
                         >
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <span
                           className={`text-sm truncate ${
-                            isSelected ? 'font-semibold text-[#18181B]' : 'text-[#52525B]'
+                            isSelected
+                              ? 'font-semibold text-[#18181B] dark:text-white'
+                              : 'text-[#52525B] dark:text-zinc-300'
                           }`}
                         >
                           {previewText}
                         </span>
                       </div>
-                      <div className="mt-1 pl-6 text-[11px] text-[#71717A] flex items-center gap-2 tabular-nums">
+                      <div className="mt-1 pl-6 text-[11px] text-[#52525B] dark:text-zinc-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                         <span>{q.points} pt{q.points === 1 ? '' : 's'}</span>
+                        {q.subjectTag?.trim() && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#1D3557] dark:text-zinc-300 font-medium">
+                              {q.subjectTag.trim()}
+                            </span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>
-                          {slotCount > 0 ? `${slotCount} variable${slotCount === 1 ? '' : 's'}` : 'Texto fijo'}
+                          {slotCount > 0
+                            ? `${slotCount} variable${slotCount === 1 ? '' : 's'}`
+                            : q.answerMode === 'open'
+                              ? 'Abierta'
+                              : q.answerMode === 'manual'
+                                ? 'Opciones fijas'
+                                : 'Texto fijo'}
                         </span>
+                        {q.contextText?.trim() && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#1D3557] dark:text-zinc-300">Lectura</span>
+                          </>
+                        )}
                         {q.figure && getFigureDef(q.figure.id) && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-[#1D3557]">
+                            <span className="text-[#1D3557] dark:text-zinc-300">
                               Figura {getFigureDef(q.figure.id)!.dimension.toUpperCase()}
                             </span>
                           </>
@@ -218,7 +527,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                         {q.graph && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-[#1D3557]">
+                            <span className="text-[#1D3557] dark:text-zinc-300">
                               {isGraphLinkedToSlots(q.graph, getAvailableSlotLabels(q.expression))
                                 ? 'Gráfica vinculada'
                                 : 'Gráfica'}
@@ -234,7 +543,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                         onClick={() => handleMove(idx, -1)}
                         disabled={idx === 0}
                         aria-label={`Subir reactivo ${idx + 1}`}
-                        className="p-1 text-[#71717A] hover:text-[#18181B] disabled:opacity-25"
+                        className="p-1 text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white disabled:opacity-25"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
@@ -243,15 +552,15 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                         onClick={() => handleMove(idx, 1)}
                         disabled={idx === questions.length - 1}
                         aria-label={`Bajar reactivo ${idx + 1}`}
-                        className="p-1 text-[#71717A] hover:text-[#18181B] disabled:opacity-25"
+                        className="p-1 text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white disabled:opacity-25"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
                   {q.stopAfter && (
-                    <div className="px-3.5 py-1.5 bg-[#F4F4F5] border-t border-[#E4E4E7] flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#18181B]">
-                      <OctagonAlert className="w-3 h-3 text-[#1D3557]" />
+                    <div className="px-3.5 py-1.5 bg-zinc-100 dark:bg-[#18181D] border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#18181B] dark:text-white">
+                      <OctagonAlert className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
                       <span>Hoja: DETÉNGASE</span>
                     </div>
                   )}
@@ -265,32 +574,99 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
       {/* Main editor */}
       <div className="lg:col-span-8">
         {!activeQuestion ? (
-          <div className="bg-white border border-[#E4E4E7] p-12 text-center">
-            <h3 className="text-base font-semibold text-[#18181B]">
-              Empieza a construir tu examen
+          <div className="app-card p-12 text-center">
+            <h3 className="text-base font-semibold text-[#18181B] dark:text-white">
+              {subjectMode === 'math'
+                ? 'Empieza a construir tu examen de Matemáticas'
+                : subjectMode === 'other'
+                  ? `Empieza tu examen de ${subjectName?.trim() || 'esta materia'}`
+                  : 'Empieza a construir tu examen'}
             </h3>
-            <p className="mt-2 text-sm text-[#52525B] max-w-md mx-auto">
-              Cada reactivo puede combinar texto fijo (problemas o acertijos) con una estructura
-              matemática aleatoria donde tú controlas rangos y relaciones.
+            <p className="mt-2 text-sm text-[#52525B] dark:text-zinc-300 max-w-md mx-auto">
+              {subjectMode === 'math'
+                ? 'Crea reactivos matemáticos con variables aleatorias, cálculo automático, figuras geométricas 2D/3D y gráficas cartesianas.'
+                : subjectMode === 'other'
+                  ? 'Agrega preguntas de opción múltiple, lecturas o casos base, reactivos de Verdadero/Falso y desarrollo abierto.'
+                  : 'Crea evaluaciones de cualquier materia: comprensión lectora, historia, biología, química, física o matemáticas con variables aleatorias, figuras y gráficas.'}
             </p>
-            <button
-              type="button"
-              onClick={handleAdd}
-              className="mt-6 inline-flex items-center gap-2 px-4 py-2 bg-[#1D3557] text-white text-sm font-medium hover:bg-[#142640]"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Crear primer reactivo</span>
-            </button>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              {subjectMode === 'math' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleAddPreset('math')}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-600 text-white text-sm font-medium hover:bg-[#142640] dark:hover:bg-[#323238]"
+                  >
+                    <Calculator className="w-4 h-4" />
+                    <span>Operación matemática</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddPreset('figure')}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg app-panel text-sm font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                  >
+                    <Box className="w-4 h-4" />
+                    <span>Figura 2D / 3D</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddPreset('graph')}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg app-panel text-sm font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                  >
+                    <TrendingUp className="w-4 h-4" />
+                    <span>Gráfica cartesiana</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleAddPreset('mcq')}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-600 text-white text-sm font-medium hover:bg-[#142640] dark:hover:bg-[#323238]"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Opción múltiple</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddPreset('reading')}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg app-panel text-sm font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>Con lectura / texto</span>
+                  </button>
+                  {subjectMode === 'mixed' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleAddPreset('math')}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg app-panel text-sm font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                    >
+                      <Calculator className="w-4 h-4" />
+                      <span>Matemática aleatoria</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleAddPreset('tf')}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg app-panel text-sm font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500"
+                    >
+                      <CheckSquare className="w-4 h-4" />
+                      <span>Verdadero / Falso</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         ) : (
-          <div className="bg-white border border-[#E4E4E7] p-6 space-y-6">
+          <div className="app-card p-6 space-y-6">
             {/* Header */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#F0F0F2]">
-              <h3 className="text-base font-semibold text-[#18181B] tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+              <h3 className="text-base font-semibold text-[#18181B] dark:text-white tabular-nums">
                 Reactivo {questions.findIndex((q) => q.id === activeQuestion.id) + 1}
               </h3>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-2 text-xs text-[#52525B]">
+                <label className="inline-flex items-center gap-2 text-xs text-[#52525B] dark:text-zinc-300">
                   <span>Puntos</span>
                   <input
                     type="number"
@@ -300,10 +676,10 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                     onChange={(e) =>
                       handleUpdate(activeQuestion.id, { points: Math.max(0, Number(e.target.value)) })
                     }
-                    className="w-16 h-8 border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums"
+                    className="w-16 h-8 app-input px-2 text-xs font-mono tabular-nums"
                   />
                 </label>
-                <label className="inline-flex items-center gap-2 text-xs text-[#52525B]">
+                <label className="inline-flex items-center gap-2 text-xs text-[#52525B] dark:text-zinc-300">
                   <span>Renglones</span>
                   <input
                     type="number"
@@ -315,14 +691,14 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                         workSpaceLines: Math.max(0, Math.min(12, Math.round(Number(e.target.value)))),
                       })
                     }
-                    className="w-14 h-8 border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums"
+                    className="w-14 h-8 app-input px-2 text-xs font-mono tabular-nums"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => handleDuplicate(activeQuestion)}
                   aria-label="Duplicar reactivo"
-                  className="p-1.5 text-[#71717A] hover:text-[#18181B]"
+                  className="p-1.5 text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white"
                 >
                   <Copy className="w-4 h-4" />
                 </button>
@@ -330,173 +706,372 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                   type="button"
                   onClick={() => handleDelete(activeQuestion.id)}
                   aria-label="Eliminar reactivo"
-                  className="p-1.5 text-[#71717A] hover:text-[#B91C1C]"
+                  className="p-1.5 text-[#52525B] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Fixed statement / riddle */}
+            {/* Subject Tag + Context / Reading Passage (shown in Mixed/Other modes, or when already populated in Math mode) */}
+            {(subjectMode !== 'math' || hasContext || Boolean(activeQuestion.subjectTag?.trim())) && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label
+                      htmlFor={`subj-${activeQuestion.id}`}
+                      className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
+                    >
+                      {subjectMode === 'other'
+                        ? 'Subtema o etiqueta (opcional)'
+                        : 'Materia o etiqueta temática (opcional)'}
+                    </label>
+                    <input
+                      id={`subj-${activeQuestion.id}`}
+                      type="text"
+                      value={activeQuestion.subjectTag ?? ''}
+                      onChange={(e) => handleUpdate(activeQuestion.id, { subjectTag: e.target.value })}
+                      placeholder={
+                        subjectMode === 'other'
+                          ? `Ej. ${subjectName?.trim() || 'Tema'} · Unidad I`
+                          : 'Ej. Comprensión lectora, Biología, Historia...'
+                      }
+                      className="w-full h-9 app-input px-3 text-sm"
+                    />
+                  </div>
+                  <div className="flex items-center sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedContextIds((prev) => ({
+                          ...prev,
+                          [activeQuestion.id]: !showContextCard,
+                        }))
+                      }
+                      className="h-9 px-3 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
+                      <span>{showContextCard ? 'Ocultar lectura / caso' : 'Agregar lectura o caso base'}</span>
+                      {showContextCard ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {showContextCard && (
+                  <div className="app-panel p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#18181B] dark:text-white flex items-center gap-1.5">
+                        <BookOpen className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
+                        <span>Lectura, fragmento o caso base del reactivo</span>
+                      </span>
+                      {hasContext && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleUpdate(activeQuestion.id, {
+                              contextTitle: '',
+                              contextText: '',
+                            });
+                            setExpandedContextIds((prev) => ({ ...prev, [activeQuestion.id]: false }));
+                          }}
+                          className="text-[11px] text-[#52525B] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400"
+                        >
+                          Quitar texto
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id={`ctx-title-${activeQuestion.id}`}
+                      type="text"
+                      value={activeQuestion.contextTitle ?? ''}
+                      onChange={(e) =>
+                        handleUpdate(activeQuestion.id, { contextTitle: e.target.value })
+                      }
+                      placeholder="Título de la lectura o fuente (opcional, ej. Fragmento literario)"
+                      className="w-full h-9 app-input px-3 text-sm"
+                    />
+                    <textarea
+                      id={`ctx-text-${activeQuestion.id}`}
+                      rows={3}
+                      value={activeQuestion.contextText ?? ''}
+                      onChange={(e) =>
+                        handleUpdate(activeQuestion.id, { contextText: e.target.value })
+                      }
+                      placeholder="Escribe o pega el texto de lectura, caso clínico, cita histórica o contexto del reactivo…"
+                      className="w-full app-input p-3 text-sm leading-relaxed"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Statement */}
             <div>
               <label
                 htmlFor={`stmt-${activeQuestion.id}`}
-                className="block text-xs font-medium text-[#52525B] mb-1.5"
+                className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
               >
-                Enunciado o acertijo (texto fijo, igual en todas las versiones)
+                Pregunta o enunciado (texto fijo, igual en todas las versiones)
               </label>
               <textarea
                 id={`stmt-${activeQuestion.id}`}
                 rows={2}
                 value={activeQuestion.statement}
                 onChange={(e) => handleUpdate(activeQuestion.id, { statement: e.target.value })}
-                placeholder="Ej. Resuelve la siguiente operación, o escribe un problema/acertijo fijo..."
-                className="w-full bg-white border border-[#D4D4D8] p-3 text-sm leading-relaxed"
+                placeholder={
+                  subjectMode === 'math'
+                    ? 'Ej. Resuelve la siguiente operación y simplifica el resultado:'
+                    : 'Ej. De acuerdo con la lectura anterior, ¿cuál es la idea principal?'
+                }
+                className="w-full app-input p-3 text-sm leading-relaxed"
               />
             </div>
 
-            {/* Structural math composer */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-[#52525B]">
-                  Estructura matemática (opcional)
+            {/* Numeric / Math / Geometry / Graph Tools (hidden by default in 'other' subject mode unless expanded or populated) */}
+            {!showNumericToolsPanel ? (
+              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[#52525B] dark:text-zinc-400">
+                  ¿Este reactivo requiere una fórmula científica, figura o gráfica?
                 </span>
-                <span className="text-[11px] text-[#71717A]">
-                  Solo los recuadros azules cambian aleatoriamente; x, y y símbolos quedan fijos
-                </span>
-              </div>
-              <MathComposer
-                expression={activeQuestion.expression}
-                onChange={(next) => {
-                  const patch: Partial<Question> = { expression: next };
-                  if (activeQuestion.answerMode === 'open' && isExpressionEvaluatable(next)) {
-                    patch.answerMode = 'auto';
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowNumericToolsInOther((prev) => ({
+                      ...prev,
+                      [activeQuestion.id]: true,
+                    }))
                   }
-                  handleUpdate(activeQuestion.id, patch);
-                }}
-              />
-            </div>
-
-            {/* 2D / 3D geometric figure gallery attachment */}
-            <div className="pt-5 border-t border-[#E4E4E7] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs font-medium text-[#52525B]">
-                    Figura geométrica 2D / 3D (opcional)
-                  </span>
-                  <p className="text-[11px] text-[#71717A]">
-                    Agrega diagramas vectoriales para problemas de áreas, perímetros o volúmenes.
-                  </p>
-                </div>
-                {!activeQuestion.figure && (
-                  <button
-                    type="button"
-                    onClick={() => setFigureGalleryOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] transition-colors whitespace-nowrap"
-                  >
-                    <Box className="w-3.5 h-3.5 text-[#1D3557]" />
-                    <span>Galería de figuras</span>
-                  </button>
-                )}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
+                >
+                  <Calculator className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
+                  <span>Mostrar fórmulas / gráficas</span>
+                </button>
               </div>
-
-              {activeQuestion.figure && (
-                <QuestionFigureCard
-                  figure={activeQuestion.figure}
-                  onChange={(nextFigure) => {
-                    const patch: Partial<Question> = { figure: nextFigure };
-                    if (
-                      activeQuestion.answerMode === 'open' &&
-                      isQuestionEvaluatable({ ...activeQuestion, figure: nextFigure })
-                    ) {
-                      patch.answerMode = 'auto';
-                    }
-                    handleUpdate(activeQuestion.id, patch);
-                  }}
-                  onOpenGallery={() => setFigureGalleryOpen(true)}
-                  onRemove={() => handleUpdate(activeQuestion.id, { figure: undefined })}
-                />
-              )}
-            </div>
-
-            {/* Cartesian graph attachment */}
-            <div className="pt-5 border-t border-[#E4E4E7] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs font-medium text-[#52525B]">
-                    Gráfica cartesiana (opcional)
-                  </span>
-                  <p className="text-[11px] text-[#71717A]">
-                    Agrega planos cartesianos con ecuaciones, integrales sombreadas, tangentes o intersecciones.
-                  </p>
-                </div>
-                {!activeQuestion.graph && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeGraphLinkDesc && (
+            ) : (
+              <>
+                {/* Collapsible Structural math composer */}
+                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div>
+                      <span className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
+                        {subjectMode === 'math'
+                          ? 'Estructura matemática'
+                          : 'Estructura matemática (opcional)'}
+                      </span>
+                      <p className="text-[11px] text-[#52525B] dark:text-zinc-400">
+                        Útil para ejercicios numéricos o científicos con variables aleatorias.
+                      </p>
+                    </div>
+                    {!showMathCard ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          const synced = deriveGraphSyncFromExpression(activeQuestion.expression);
-                          if (synced) {
-                            handleUpdate(activeQuestion.id, { graph: synced.graph });
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1D3557] text-white text-xs font-medium hover:bg-[#142640] transition-colors whitespace-nowrap"
+                        onClick={() =>
+                          setExpandedMathIds((prev) => ({ ...prev, [activeQuestion.id]: true }))
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
                       >
-                        <Link2 className="w-3.5 h-3.5" />
-                        <span>{activeGraphLinkDesc.label}</span>
+                        <Calculator className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
+                        <span>Agregar operación matemática</span>
+                      </button>
+                    ) : (
+                      !hasMath && subjectMode !== 'math' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedMathIds((prev) => ({ ...prev, [activeQuestion.id]: false }))
+                          }
+                          className="text-xs text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white"
+                        >
+                          Ocultar editor matemático
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  {showMathCard && (
+                    <MathComposer
+                      expression={activeQuestion.expression}
+                      onChange={(next) => {
+                        const patch: Partial<Question> = { expression: next };
+                        if (activeQuestion.answerMode === 'open' && isExpressionEvaluatable(next)) {
+                          patch.answerMode = 'auto';
+                        }
+                        if (activeQuestion.graph?.syncWithExpression) {
+                          const synced = deriveGraphSyncFromExpression(next, activeQuestion.graph);
+                          if (synced) {
+                            patch.graph = {
+                              ...synced.graph,
+                              tangentLine: activeQuestion.graph.tangentLine ?? synced.graph.tangentLine,
+                              points: activeQuestion.graph.points ?? synced.graph.points,
+                              autoFitBounds:
+                                activeQuestion.graph.autoFitBounds ?? synced.graph.autoFitBounds,
+                              caption: activeQuestion.graph.caption,
+                              size: activeQuestion.graph.size,
+                              align: activeQuestion.graph.align,
+                              showGrid: activeQuestion.graph.showGrid,
+                              showAxes: activeQuestion.graph.showAxes,
+                              showNumbers: activeQuestion.graph.showNumbers,
+                              showLabels: activeQuestion.graph.showLabels,
+                              syncWithExpression: true,
+                            };
+                          }
+                        }
+                        handleUpdate(activeQuestion.id, patch);
+                      }}
+                    />
+                  )}
+                </div>
+
+                {/* 2D / 3D geometric figure gallery attachment */}
+                <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
+                        Figura geométrica 2D / 3D (opcional)
+                      </span>
+                      <p className="text-[11px] text-[#52525B] dark:text-zinc-400">
+                        Agrega diagramas vectoriales para problemas de áreas, perímetros o volúmenes.
+                      </p>
+                    </div>
+                    {!activeQuestion.figure && (
+                      <button
+                        type="button"
+                        onClick={() => setFigureGalleryOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
+                      >
+                        <Box className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
+                        <span>Galería de figuras</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setGraphGalleryOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] transition-colors whitespace-nowrap"
-                    >
-                      <TrendingUp className="w-3.5 h-3.5 text-[#1D3557]" />
-                      <span>Galería de gráficas</span>
-                    </button>
                   </div>
-                )}
-              </div>
 
-              {activeQuestion.graph && (
-                <QuestionGraphCard
-                  graph={activeQuestion.graph}
-                  expression={activeQuestion.expression}
-                  sampleSlotLabelMap={sampleSlotLabelMap}
-                  onRegenerateSample={() => setPreviewTick((t) => t + 1)}
-                  onChange={(nextGraph) => handleUpdate(activeQuestion.id, { graph: nextGraph })}
-                  onOpenGallery={() => setGraphGalleryOpen(true)}
-                  onRemove={() => handleUpdate(activeQuestion.id, { graph: undefined })}
-                />
-              )}
-            </div>
+                  {activeQuestion.figure && (
+                    <QuestionFigureCard
+                      figure={activeQuestion.figure}
+                      onChange={(nextFigure) => {
+                        const patch: Partial<Question> = { figure: nextFigure };
+                        if (
+                          activeQuestion.answerMode === 'open' &&
+                          isQuestionEvaluatable({ ...activeQuestion, figure: nextFigure })
+                        ) {
+                          patch.answerMode = 'auto';
+                        }
+                        handleUpdate(activeQuestion.id, patch);
+                      }}
+                      onOpenGallery={() => setFigureGalleryOpen(true)}
+                      onRemove={() => handleUpdate(activeQuestion.id, { figure: undefined })}
+                    />
+                  )}
+                </div>
+
+                {/* Cartesian graph attachment */}
+                <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
+                        Gráfica cartesiana (opcional)
+                      </span>
+                      <p className="text-[11px] text-[#52525B] dark:text-zinc-400">
+                        Agrega planos cartesianos con ecuaciones, integrales sombreadas, tangentes o intersecciones.
+                      </p>
+                    </div>
+                    {!activeQuestion.graph && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {activeGraphLinkDesc && (
+                          <button
+                            type="button"
+                            disabled={activeGraphLinkDesc.supported === false}
+                            title={activeGraphLinkDesc.reason}
+                            onClick={() => {
+                              const synced = deriveGraphSyncFromExpression(activeQuestion.expression);
+                              if (synced) {
+                                handleUpdate(activeQuestion.id, { graph: synced.graph });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-600 text-white text-xs font-medium hover:bg-[#142640] dark:hover:bg-[#323238] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>{activeGraphLinkDesc.label}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setGraphGalleryOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg app-panel text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
+                        >
+                          <TrendingUp className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
+                          <span>Galería de gráficas</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {!activeQuestion.graph && activeGraphLinkDesc?.reason && (
+                    <p className="text-[11px] text-[#B45309] dark:text-amber-300">
+                      {activeGraphLinkDesc.reason}
+                    </p>
+                  )}
+
+                  {activeQuestion.graph && (
+                    <QuestionGraphCard
+                      graph={activeQuestion.graph}
+                      expression={activeQuestion.expression}
+                      sampleSlotLabelMap={sampleSlotLabelMap}
+                      onRegenerateSample={() => setPreviewTick((t) => t + 1)}
+                      onChange={(nextGraph) => handleUpdate(activeQuestion.id, { graph: nextGraph })}
+                      onApplyExpression={(nextExpr, nextGraph) => {
+                        const patch: Partial<Question> = {
+                          expression: nextExpr,
+                          ...(nextGraph ? { graph: nextGraph } : {}),
+                        };
+                        if (
+                          (activeQuestion.answerMode === 'open' || activeQuestion.answerMode === 'manual') &&
+                          isExpressionEvaluatable(nextExpr)
+                        ) {
+                          patch.answerMode = 'auto';
+                        }
+                        setExpandedMathIds((prev) => ({ ...prev, [activeQuestion.id]: true }));
+                        handleUpdate(activeQuestion.id, patch);
+                      }}
+                      onOpenGallery={() => setGraphGalleryOpen(true)}
+                      onRemove={() => handleUpdate(activeQuestion.id, { graph: undefined })}
+                    />
+                  )}
+                </div>
+              </>
+            )}
 
             {/* Answer options configuration */}
-            <div className="pt-5 border-t border-[#E4E4E7] space-y-4">
+            <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#52525B]">
-                  Opciones para hoja de alveolos ({activeLetters[0]}–{activeLetters[activeLetters.length - 1]})
+                <span className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
+                  Opciones y respuesta correcta ({activeLetters[0]}–{activeLetters[activeLetters.length - 1]})
                 </span>
-                <div className="flex items-center gap-1 p-1 bg-[#F4F4F5] border border-[#E4E4E7]">
-                  <button
-                    type="button"
-                    onClick={() => handleUpdate(activeQuestion.id, { answerMode: 'auto' })}
-                    className={`px-3 py-1 text-xs font-medium transition-colors ${
-                      activeQuestion.answerMode === 'auto'
-                        ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                        : 'text-[#52525B]'
-                    }`}
-                  >
-                    Cálculo automático
-                  </button>
+                <div className="flex items-center gap-1 p-1 rounded-lg app-panel">
+                  {(subjectMode !== 'other' || canAutoEvaluate || activeQuestion.answerMode === 'auto') && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(activeQuestion.id, { answerMode: 'auto' })}
+                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                        activeQuestion.answerMode === 'auto'
+                          ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                          : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
+                      }`}
+                    >
+                      Cálculo automático
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleUpdate(activeQuestion.id, { answerMode: 'manual' })}
-                    className={`px-3 py-1 text-xs font-medium transition-colors ${
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                       activeQuestion.answerMode === 'manual'
-                        ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                        : 'text-[#52525B]'
+                        ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                        : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                     }`}
                   >
                     Opciones fijas
@@ -505,10 +1080,10 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                     <button
                       type="button"
                       onClick={() => handleUpdate(activeQuestion.id, { answerMode: 'open' })}
-                      className={`px-3 py-1 text-xs font-medium transition-colors ${
+                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                         activeQuestion.answerMode === 'open'
-                          ? 'bg-white text-[#18181B] border border-[#D4D4D8]'
-                          : 'text-[#52525B]'
+                          ? 'bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-sm'
+                          : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                       }`}
                     >
                       Pregunta abierta
@@ -518,21 +1093,21 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
               </div>
 
               {activeQuestion.answerMode === 'open' ? (
-                <div className="bg-[#FAFAFA] border border-[#E4E4E7] p-4 space-y-3">
+                <div className="app-panel p-4 space-y-3">
                   {activeQuestion.expression.length > 0 && sampleResult && (
                     sampleResult.graph ? (
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <span className="text-xs text-[#71717A]">Ejemplo aleatorio:</span>
+                          <span className="text-xs text-[#52525B] dark:text-zinc-400">Ejemplo aleatorio:</span>
                           <button
                             type="button"
                             onClick={() => setPreviewTick((t) => t + 1)}
-                            className="text-xs font-medium text-[#1D3557] hover:underline whitespace-nowrap"
+                            className="text-xs font-medium text-[#1D3557] dark:text-zinc-200 hover:underline whitespace-nowrap"
                           >
                             Probar otro valor
                           </button>
                         </div>
-                        <div className="bg-white border border-[#E4E4E7] p-3 flex flex-col sm:flex-row items-center justify-center gap-6">
+                        <div className="bg-white dark:bg-[#0C0C0F] rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 flex flex-col sm:flex-row items-center justify-center gap-6 text-[#18181B] dark:text-white">
                           <div className="w-full max-w-[240px] shrink-0">
                             <QuestionGraphSvg
                               graph={sampleResult.graph}
@@ -547,31 +1122,31 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                     ) : (
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="text-xs text-[#71717A]">Ejemplo aleatorio:</span>
+                          <span className="text-xs text-[#52525B] dark:text-zinc-400">Ejemplo aleatorio:</span>
                           <MathView nodes={sampleResult.resolvedExpression} size="sm" />
                         </div>
                         <button
                           type="button"
                           onClick={() => setPreviewTick((t) => t + 1)}
-                          className="text-xs font-medium text-[#1D3557] hover:underline whitespace-nowrap"
+                          className="text-xs font-medium text-[#1D3557] dark:text-zinc-200 hover:underline whitespace-nowrap"
                         >
                           Probar otro valor
                         </button>
                       </div>
                     )
                   )}
-                  <p className="text-xs text-[#52525B] leading-relaxed">
-                    Este reactivo se imprimirá como <strong className="font-medium text-[#18181B]">pregunta abierta</strong> sin incisos A–{activeLetters[activeLetters.length - 1]}. En la hoja de alveolos aparecerá marcado como «Abierta» para conservar la numeración del resto del examen.
+                  <p className="text-xs text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                    Este reactivo se imprimirá como <strong className="font-medium text-[#18181B] dark:text-white">pregunta abierta</strong> sin incisos A–{activeLetters[activeLetters.length - 1]}. En la hoja de alveolos aparecerá marcado como «Abierta» para conservar la numeración del resto del examen.
                   </p>
-                  <p className="text-[11px] text-[#71717A]">
+                  <p className="text-[11px] text-[#52525B] dark:text-zinc-400">
                     Se mostrarán {activeQuestion.workSpaceLines} {activeQuestion.workSpaceLines === 1 ? 'renglón' : 'renglones'} para responder. Puedes ajustar la cantidad arriba o añadir una nota de referencia en la clave del docente.
                   </p>
                 </div>
               ) : activeQuestion.answerMode === 'auto' && sampleResult ? (
-                <div className="bg-[#FAFAFA] border border-[#E4E4E7] p-4 space-y-3">
+                <div className="app-panel p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-3 min-w-0">
-                      <span className="text-xs text-[#71717A]">
+                      <span className="text-xs text-[#52525B] dark:text-zinc-400">
                         {sampleResult.evaluatedFigureFormula
                           ? `Ejemplo aleatorio · ${sampleResult.evaluatedFigureFormula.metricLabel} (${sampleResult.evaluatedFigureFormula.formulaText}):`
                           : 'Ejemplo aleatorio:'}
@@ -583,14 +1158,14 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                     <button
                       type="button"
                       onClick={() => setPreviewTick((t) => t + 1)}
-                      className="text-xs font-medium text-[#1D3557] hover:underline whitespace-nowrap"
+                      className="text-xs font-medium text-[#1D3557] dark:text-zinc-200 hover:underline whitespace-nowrap"
                     >
                       Probar otro valor
                     </button>
                   </div>
 
                   {sampleResult.evaluatedFigureFormula && sampleResult.figure && (
-                    <div className="bg-white border border-[#E4E4E7] p-2.5 flex justify-center">
+                    <div className="bg-white dark:bg-[#0C0C0F] rounded-lg border border-zinc-200 dark:border-zinc-800 p-2.5 flex justify-center">
                       <div className="w-full max-w-[160px]">
                         <GeometryFigureSvg
                           figure={sampleResult.figure}
@@ -601,7 +1176,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                   )}
 
                   {sampleResult.graph && sampleResult.resolvedExpression.length > 0 ? (
-                    <div className="bg-white border border-[#E4E4E7] p-3 flex flex-col sm:flex-row items-center justify-center gap-6">
+                    <div className="bg-white dark:bg-[#0C0C0F] rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 flex flex-col sm:flex-row items-center justify-center gap-6 text-[#18181B] dark:text-white">
                       <div className="w-full max-w-[240px] shrink-0">
                         <QuestionGraphSvg
                           graph={sampleResult.graph}
@@ -614,7 +1189,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                     </div>
                   ) : (
                     activeGraphIsLinked && sampleResult.graph && (
-                      <div className="bg-white border border-[#E4E4E7] p-2.5 flex justify-center">
+                      <div className="bg-white dark:bg-[#0C0C0F] rounded-lg border border-zinc-200 dark:border-zinc-800 p-2.5 flex justify-center">
                         <div className="w-full max-w-[240px]">
                           <QuestionGraphSvg
                             graph={sampleResult.graph}
@@ -626,18 +1201,18 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                   )}
 
                   {sampleResult.constraintWarning && (
-                    <p className="text-xs text-[#B45309]">{sampleResult.constraintWarning}</p>
+                    <p className="text-xs text-[#B45309] dark:text-amber-300">{sampleResult.constraintWarning}</p>
                   )}
 
                   {sampleResult.evaluationStatus === 'exact' ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[#E4E4E7]">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
                       {sampleResult.options.map((opt) => (
                         <div
                           key={opt.letter}
-                          className={`px-3 py-2 border text-xs flex items-center gap-2 ${
+                          className={`px-3 py-2 rounded-lg border text-xs flex items-center gap-2 ${
                             opt.isCorrect
-                              ? 'bg-[#EFF6FF] border-[#1D3557] text-[#1D3557] font-medium'
-                              : 'bg-white border-[#E4E4E7] text-[#52525B]'
+                              ? 'bg-[#EFF6FF] dark:bg-[#27272A] border-[#1D3557] dark:border-zinc-400 text-[#1D3557] dark:text-white font-medium'
+                              : 'bg-white dark:bg-[#121216] border-zinc-200 dark:border-zinc-800 text-[#52525B] dark:text-zinc-300'
                           }`}
                         >
                           <span className="font-mono font-semibold">{opt.letter})</span>
@@ -646,20 +1221,20 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                       ))}
                     </div>
                   ) : (
-                    <div className="text-xs text-[#52525B] pt-2 border-t border-[#E4E4E7] leading-relaxed">
-                      Esta estructura no se puede evaluar numéricamente de forma automática. Escribe valores numéricos o activa medidas aleatorias en la figura, cambia a{' '}
+                    <div className="text-xs text-[#52525B] dark:text-zinc-300 pt-2 border-t border-zinc-200 dark:border-zinc-800 leading-relaxed">
+                      Esta pregunta no tiene operación matemática evaluable automáticamente. Usa{' '}
                       <button
                         type="button"
                         onClick={() => handleUpdate(activeQuestion.id, { answerMode: 'manual' })}
-                        className="text-[#1D3557] font-medium underline underline-offset-2"
+                        className="text-[#1D3557] dark:text-white font-medium underline underline-offset-2"
                       >
-                        Opciones fijas
+                        Opciones fijas (evaluadas por el creador)
                       </button>{' '}
                       o márcala como{' '}
                       <button
                         type="button"
                         onClick={() => handleUpdate(activeQuestion.id, { answerMode: 'open' })}
-                        className="text-[#1D3557] font-medium underline underline-offset-2"
+                        className="text-[#1D3557] dark:text-white font-medium underline underline-offset-2"
                       >
                         Pregunta abierta
                       </button>
@@ -668,66 +1243,86 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                   )}
                 </div>
               ) : (
-                <div className="space-y-2">
-                  {activeLetters.map((letter) => {
-                    const existing = activeQuestion.manualOptions.find((o) => o.letter === letter);
-                    const isCorrect = activeQuestion.manualCorrect === letter;
-                    return (
-                      <div key={letter} className="flex items-center gap-3">
-                        <input
-                          type="radio"
-                          name={`correct-${activeQuestion.id}`}
-                          id={`opt-radio-${activeQuestion.id}-${letter}`}
-                          checked={isCorrect}
-                          onChange={() =>
-                            handleUpdate(activeQuestion.id, { manualCorrect: letter })
-                          }
-                          aria-label={`Marcar opción ${letter} como correcta`}
-                        />
-                        <label
-                          htmlFor={`opt-radio-${activeQuestion.id}-${letter}`}
-                          className="font-mono text-xs font-semibold w-5 text-[#18181B]"
-                        >
-                          {letter})
-                        </label>
-                        <input
-                          type="text"
-                          value={existing?.text ?? ''}
-                          onChange={(e) => {
-                            const updated = OPTION_LETTERS.map((l) => {
-                              if (l === letter) return { letter: l, text: e.target.value };
-                              return (
-                                activeQuestion.manualOptions.find((o) => o.letter === l) ?? {
-                                  letter: l,
-                                  text: '',
-                                }
-                              );
-                            });
-                            handleUpdate(activeQuestion.id, { manualOptions: updated });
-                          }}
-                          placeholder={`Respuesta para ${letter}`}
-                          className="flex-1 h-9 bg-white border border-[#D4D4D8] px-3 text-sm"
-                        />
-                      </div>
-                    );
-                  })}
-                  <p className="text-[11px] text-[#71717A] pt-1">
-                    Selecciona el círculo de la opción correcta para la clave del profesor.
+                <div className="app-panel p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#18181B] dark:text-white">
+                      Opciones evaluadas por el creador
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyTrueFalseOptions(activeQuestion)}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#1D3557] dark:text-zinc-200 hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors"
+                    >
+                      Rellenar Verdadero / Falso
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {activeLetters.map((letter) => {
+                      const existing = activeQuestion.manualOptions.find((o) => o.letter === letter);
+                      const isCorrect = activeQuestion.manualCorrect === letter;
+                      return (
+                        <div key={letter} className="flex items-center gap-3">
+                          <input
+                            type="radio"
+                            name={`correct-${activeQuestion.id}`}
+                            id={`opt-radio-${activeQuestion.id}-${letter}`}
+                            checked={isCorrect}
+                            onChange={() =>
+                              handleUpdate(activeQuestion.id, { manualCorrect: letter })
+                            }
+                            aria-label={`Marcar opción ${letter} como correcta`}
+                            className="accent-[#1D3557] dark:accent-zinc-300"
+                          />
+                          <label
+                            htmlFor={`opt-radio-${activeQuestion.id}-${letter}`}
+                            className="font-mono text-xs font-semibold w-5 text-[#18181B] dark:text-white"
+                          >
+                            {letter})
+                          </label>
+                          <input
+                            type="text"
+                            value={existing?.text ?? ''}
+                            onChange={(e) => {
+                              const updated = OPTION_LETTERS.map((l) => {
+                                if (l === letter) return { letter: l, text: e.target.value };
+                                return (
+                                  activeQuestion.manualOptions.find((o) => o.letter === l) ?? {
+                                    letter: l,
+                                    text: '',
+                                  }
+                                );
+                              });
+                              handleUpdate(activeQuestion.id, { manualOptions: updated });
+                            }}
+                            placeholder={
+                              letter === 'C' || letter === 'D' || letter === 'E'
+                                ? `Respuesta para ${letter} (opcional si solo usas anteriores)`
+                                : `Respuesta para ${letter}`
+                            }
+                            className="flex-1 h-9 app-input px-3 text-sm"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-[#52525B] dark:text-zinc-400 pt-1">
+                    Marca el círculo de la respuesta correcta para la hoja clave y OMR. Si dejas las últimas casillas vacías (por ejemplo solo A y B en Verdadero/Falso), el PDF y los alveolos mostrarán únicamente esas opciones.
                   </p>
                 </div>
               )}
             </div>
 
             {/* Section & standalone DETENGASE page controls */}
-            <div className="pt-5 border-t border-[#E4E4E7] space-y-3">
-              <div className="text-xs font-medium text-[#52525B]">
+            <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+              <div className="text-xs font-medium text-[#52525B] dark:text-zinc-300">
                 Sección y hoja de pausa («DETÉNGASE»)
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label
                     htmlFor={`sec-${activeQuestion.id}`}
-                    className="block text-[11px] text-[#71717A] mb-1"
+                    className="block text-[11px] text-[#52525B] dark:text-zinc-400 mb-1"
                   >
                     Título de sección antes de este reactivo (opcional)
                   </label>
@@ -738,18 +1333,19 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                     onChange={(e) =>
                       handleUpdate(activeQuestion.id, { sectionTitle: e.target.value })
                     }
-                    placeholder="Ej. Sección I — Álgebra"
-                    className="w-full h-9 bg-white border border-[#D4D4D8] px-3 text-sm"
+                    placeholder="Ej. Sección I — Comprensión Lectora"
+                    className="w-full h-9 app-input px-3 text-sm"
                   />
                 </div>
                 <div className="flex items-end pb-1.5">
-                  <label className="inline-flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs text-[#18181B] dark:text-white cursor-pointer">
                     <input
                       type="checkbox"
                       checked={Boolean(activeQuestion.stopAfter)}
                       onChange={(e) =>
                         handleUpdate(activeQuestion.id, { stopAfter: e.target.checked })
                       }
+                      className="accent-[#1D3557] dark:accent-zinc-300"
                     />
                     <span>Agregar hoja «DETÉNGASE» después de este reactivo</span>
                   </label>
@@ -759,7 +1355,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                 <div>
                   <label
                     htmlFor={`stop-msg-${activeQuestion.id}`}
-                    className="block text-[11px] text-[#71717A] mb-1"
+                    className="block text-[11px] text-[#52525B] dark:text-zinc-400 mb-1"
                   >
                     Mensaje debajo de «DETÉNGASE»
                   </label>
@@ -771,7 +1367,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                       handleUpdate(activeQuestion.id, { stopMessage: e.target.value })
                     }
                     placeholder={DEFAULT_STOP_MESSAGE}
-                    className="w-full h-9 bg-white border border-[#D4D4D8] px-3 text-sm"
+                    className="w-full h-9 app-input px-3 text-sm"
                   />
                 </div>
               )}
@@ -781,7 +1377,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
             <div>
               <label
                 htmlFor={`note-${activeQuestion.id}`}
-                className="block text-xs font-medium text-[#52525B] mb-1.5"
+                className="block text-xs font-medium text-[#52525B] dark:text-zinc-300 mb-1.5"
               >
                 Nota para el profesor (solo aparece en la clave separada)
               </label>
@@ -790,8 +1386,8 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
                 type="text"
                 value={activeQuestion.teacherNote}
                 onChange={(e) => handleUpdate(activeQuestion.id, { teacherNote: e.target.value })}
-                placeholder="Ej. Procedimiento esperado o criterio de revisión"
-                className="w-full h-9 bg-white border border-[#D4D4D8] px-3 text-sm"
+                placeholder="Ej. Criterio de evaluación o respuesta modelo"
+                className="w-full h-9 app-input px-3 text-sm"
               />
             </div>
           </div>
@@ -834,6 +1430,7 @@ export function QuestionEditor({ questions, optionCount, onChange }: QuestionEdi
           setGraphGalleryOpen(false);
         }}
       />
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type {
   CoverConfig,
   CoverTemplate,
   Exam,
+  ExamSubjectMode,
   ExamTemplate,
   FigureMetricId,
   FigureParamConfig,
@@ -20,7 +21,13 @@ import {
 import { createDefaultQuestionFigure } from './geometryCatalog';
 import { deriveGraphSyncFromExpression } from './graphLink';
 import { createDefaultPdfDesign, normalizePdfDesign } from './pdfDesign';
-import { createBlankCover, createBlankExam, createBlankQuestion, normalizeQuestion } from './storage';
+import {
+  createBlankCover,
+  createBlankExam,
+  createBlankQuestion,
+  normalizeQuestion,
+  normalizeSubjectMode,
+} from './storage';
 import {
   createDerivativeNode,
   createFractionNode,
@@ -68,11 +75,22 @@ export function normalizeTemplate(raw: Template): Template {
       1,
       Math.min(50, raw.exportSettings?.examsPerFolder ?? versionCount)
     );
+    const subjectMode = normalizeSubjectMode(raw.subjectMode);
+    const subjectName =
+      typeof raw.subjectName === 'string' && raw.subjectName.trim()
+        ? raw.subjectName.trim()
+        : subjectMode === 'math'
+          ? 'Matemáticas'
+          : subjectMode === 'other'
+            ? 'Materia específica'
+            : 'Multidisciplinario';
     return {
       id: raw.id,
       name: (raw.name ?? '').trim() || 'Plantilla sin nombre',
       description: (raw.description ?? '').trim(),
       kind: 'exam',
+      subjectMode,
+      subjectName,
       builtIn: Boolean(raw.builtIn),
       createdAt: raw.createdAt || now,
       updatedAt: raw.updatedAt || now,
@@ -466,6 +484,8 @@ function buildPresetExamAlgebra(): ExamTemplate {
     description:
       '20 reactivos en 4 secciones con cortes DETÉNGASE: fracciones propias, operaciones combinadas y ecuaciones lineales con x fija.',
     kind: 'exam',
+    subjectMode: 'math',
+    subjectName: 'Matemáticas',
     builtIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -742,6 +762,8 @@ function buildPresetExamCalculus(): ExamTemplate {
     description:
       '20 reactivos en 4 secciones con cortes DETÉNGASE: derivadas, integrales definidas e indefinidas, sumatorias y factoriales.',
     kind: 'exam',
+    subjectMode: 'math',
+    subjectName: 'Matemáticas',
     builtIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1063,6 +1085,8 @@ function buildPresetExamMixedOpen(): ExamTemplate {
     description:
       '20 reactivos (16 automáticos con rangos 6–19 y 4 preguntas abiertas) ideales para probar la barra de progreso en revisión manual.',
     kind: 'exam',
+    subjectMode: 'math',
+    subjectName: 'Matemáticas',
     builtIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1219,6 +1243,42 @@ function buildPresetCovers(): CoverTemplate[] {
             style: { font: 'jetbrains', sizePt: 8.5, align: 'left', bold: false },
           },
         ],
+      }
+    ),
+    mk(
+      'builtin_cover_diploma',
+      'Diploma Académico',
+      'Marco solemne con rombo central y tipografía Cinzel y Playfair para evaluaciones generales.',
+      {
+        institution: 'Colegio Humanístico y Científico',
+        title: 'Evaluación General',
+        subtitle: 'Comprensión lectora, humanidades y razonamiento',
+        duration: '90 min',
+        style: 'academic',
+        typography: {
+          institution: { font: 'cinzel', sizePt: 10.5, align: 'center', bold: true },
+          title: { font: 'playfair', sizePt: 33, align: 'center', bold: true },
+          subtitle: { font: 'serif', sizePt: 13.5, align: 'center', bold: false },
+          instructions: { font: 'serif', sizePt: 10, align: 'left', bold: false },
+        },
+      }
+    ),
+    mk(
+      'builtin_cover_magazine',
+      'Revista Editorial',
+      'Franja doble moderna con titular Serif contrastado y diseño ideal para exámenes mixtos.',
+      {
+        institution: 'Coordinación Académica',
+        title: 'Examen Multidisciplinario',
+        subtitle: 'Lectura crítica, ciencias y resolución de problemas',
+        duration: '75 min',
+        style: 'editorial',
+        typography: {
+          institution: { font: 'raleway', sizePt: 10, align: 'left', bold: true },
+          title: { font: 'serifa', sizePt: 30, align: 'left', bold: true },
+          subtitle: { font: 'inter', sizePt: 13.5, align: 'left', bold: false },
+          instructions: { font: 'inter', sizePt: 10, align: 'left', bold: false },
+        },
       }
     ),
   ];
@@ -1655,6 +1715,8 @@ function buildPresetExamGeometry(): ExamTemplate {
     description:
       '20 reactivos con figuras simples de relleno blanco, medidas aleatorias en cm/m y evaluación automática por fórmula.',
     kind: 'exam',
+    subjectMode: 'math',
+    subjectName: 'Matemáticas',
     builtIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1941,6 +2003,8 @@ function buildPresetExamCalculusGraphs(): ExamTemplate {
     description:
       '20 reactivos con gráficas cartesianas vinculadas a la izquierda y la operación a la derecha: derivadas, integrales sombreadas y sistemas 2×2.',
     kind: 'exam',
+    subjectMode: 'math',
+    subjectName: 'Matemáticas',
     builtIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -2223,6 +2287,8 @@ function buildPresetExamSystemsIntegrated(): ExamTemplate {
     description:
       '20 reactivos que combinan sistemas 2×2 con gráficas vinculadas, sistemas 3×3, figuras 2D/3D aleatorias, integrales y 2 retos abiertos.',
     kind: 'exam',
+    subjectMode: 'math',
+    subjectName: 'Matemáticas',
     builtIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -2239,6 +2305,1123 @@ function buildPresetExamSystemsIntegrated(): ExamTemplate {
   };
 }
 
+function mkManualQ(
+  id: string,
+  statement: string,
+  options: [string, string, string?, string?],
+  correct: 'A' | 'B' | 'C' | 'D',
+  opts: Partial<Question> = {}
+): Question {
+  return mkPresetQ(id, statement, [], {
+    answerMode: 'manual',
+    manualCorrect: correct,
+    manualOptions: [
+      { letter: 'A', text: options[0] ?? '' },
+      { letter: 'B', text: options[1] ?? '' },
+      { letter: 'C', text: options[2] ?? '' },
+      { letter: 'D', text: options[3] ?? '' },
+      { letter: 'E', text: '' },
+    ],
+    points: opts.points ?? 1,
+    workSpaceLines: opts.workSpaceLines ?? 0,
+    ...opts,
+  });
+}
+
+function buildPresetExamMultidisciplinary(): ExamTemplate {
+  const cover = createBlankCover();
+  cover.institution = 'Coordinación Académica Multidisciplinaria';
+  cover.title = 'Evaluación Multidisciplinaria Mixta';
+  cover.subtitle = 'Lectura crítica, historia, ciencias naturales y matemáticas';
+  cover.duration = '90 min';
+  cover.style = 'editorial';
+  cover.typography = {
+    institution: { font: 'raleway', sizePt: 10, align: 'left', bold: true },
+    title: { font: 'playfair', sizePt: 30, align: 'left', bold: true },
+    subtitle: { font: 'inter', sizePt: 13.5, align: 'left', bold: false },
+    instructions: { font: 'inter', sizePt: 10, align: 'left', bold: false },
+  };
+  cover.instructions =
+    'Este examen reúne reactivos de distintas materias. Lee los textos base antes de responder y marca tus opciones en la hoja de alveolos; las preguntas abiertas se responden en los renglones correspondientes.';
+
+  const passage1 =
+    'Desde mediados del siglo XX, las ciudades comenzaron a diseñar corredores verdes urbanos para conectar parques aislados mediante franjas de vegetación nativa. Además de reducir el efecto de isla de calor hasta en 3 °C durante el verano, estos corredores funcionan como refugios biológicos que permiten el desplazamiento seguro de aves e insectos polinizadores.';
+
+  const passage2 =
+    'La imprenta de tipos móviles perfeccionada en Europa hacia 1450 transformó el costo de copiar libros. Al estandarizar textos en lenguas vernáculas, facilitó que tratados científicos, mapas y debates filosóficos circularan rápidamente entre talleres, universidades y lectores ajenos al clero.';
+
+  const questions: Question[] = [
+    // Bloque 1: Comprensión Lectora (4)
+    mkManualQ(
+      'mix_q01',
+      'De acuerdo con el texto, ¿cuál es la función ecológica principal de los corredores verdes?',
+      [
+        'Conectar áreas verdes para facilitar el desplazamiento de especies y polinizadores',
+        'Reemplazar por completo los parques metropolitanos existentes',
+        'Construir canales hidráulicos subterráneos bajo las avenidas',
+        'Incrementar la densidad vehicular en zonas céntricas',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección I — Comprensión Lectora y Español',
+        subjectTag: 'Comprensión lectora',
+        contextTitle: 'Lectura 1 · Corredores verdes urbanos',
+        contextText: passage1,
+        teacherNote: 'Idea principal explícita en el fragmento.',
+      }
+    ),
+    mkManualQ(
+      'mix_q02',
+      'Verdadero o falso: los corredores verdes urbanos contribuyen a disminuir el efecto de isla de calor.',
+      ['Verdadero', 'Falso'],
+      'A',
+      {
+        subjectTag: 'Comprensión lectora · V/F',
+        teacherNote: 'Verdadero: reducen hasta 3 °C en verano.',
+      }
+    ),
+    mkManualQ(
+      'mix_q03',
+      '¿Qué relación lógica establece la expresión «Además de» al inicio de la segunda oración del texto?',
+      [
+        'Introduce un beneficio adicional que complementa al primero',
+        'Señala una contradicción inevitable entre dos ideas',
+        'Indica la causa histórica del abandono de los parques',
+        'Restringe la validez del argumento solo al invierno',
+      ],
+      'A',
+      {
+        subjectTag: 'Español · Conectores',
+      }
+    ),
+    mkPresetQ(
+      'mix_q04',
+      'Pregunta abierta: explica con tus palabras dos razones por las que una ciudad se beneficia al plantar vegetación nativa en lugar de solo pavimento.',
+      [],
+      {
+        subjectTag: 'Redacción argumentativa',
+        answerMode: 'open',
+        points: 3,
+        workSpaceLines: 4,
+        teacherNote: 'Aceptar regulación térmica, infiltración de agua y biodiversidad.',
+        stopAfter: true,
+        stopMessage: 'Fin de la Sección I. Continúa cuando el docente lo indique.',
+      }
+    ),
+
+    // Bloque 2: Historia y Ciencias Sociales (4)
+    mkManualQ(
+      'mix_q05',
+      'Según el fragmento, ¿qué impacto directo tuvo la imprenta de tipos móviles en el siglo XV?',
+      [
+        'Abarató la reproducción de libros y aceleró la circulación del conocimiento',
+        'Limitó el acceso a la lectura exclusivamente a manuscritos en latín',
+        'Sustituyó las universidades por gremios de artesanos textiles',
+        'Prohibió la publicación de mapas y tratados astronómicos',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección II — Historia y Ciudadanía',
+        subjectTag: 'Historia Universal',
+        contextTitle: 'Documento histórico · La imprenta moderna',
+        contextText: passage2,
+      }
+    ),
+    mkManualQ(
+      'mix_q06',
+      '¿Cuál de las siguientes fuentes históricas se clasifica como fuente primaria directa?',
+      [
+        'Una carta original escrita por un testigo de la época',
+        'Un libro de texto escolar publicado cien años después',
+        'Una enciclopedia digital contemporánea resumida',
+        'Un documental televisivo con recreaciones modernas',
+      ],
+      'A',
+      {
+        subjectTag: 'Metodología histórica',
+      }
+    ),
+    mkManualQ(
+      'mix_q07',
+      'Verdadero o falso: el uso de lenguas vernáculas en los impresos amplió el número de lectores fuera de los círculos eclesiásticos.',
+      ['Verdadero', 'Falso'],
+      'A',
+      {
+        subjectTag: 'Historia · V/F',
+      }
+    ),
+    mkManualQ(
+      'mix_q08',
+      '¿Qué principio organiza la división de poderes en un Estado constitucional?',
+      [
+        'Separar las funciones legislativa, ejecutiva y judicial para evitar abusos',
+        'Concentrar todas las decisiones judiciales en el poder ejecutivo',
+        'Eliminar los parlamentos locales y tribunales independientes',
+        'Asignar el presupuesto público únicamente a fuerzas militares',
+      ],
+      'A',
+      {
+        subjectTag: 'Formación Cívica',
+      }
+    ),
+
+    // Bloque 3: Ciencias Naturales (6)
+    mkManualQ(
+      'mix_q09',
+      '¿Qué organelo celular realiza la respiración aerobia para producir la mayor parte del ATP?',
+      [
+        'Mitocondria',
+        'Aparato de Golgi',
+        'Vacuola central',
+        'Pared celular',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección III — Ciencias Naturales',
+        subjectTag: 'Biología celular',
+      }
+    ),
+    mkManualQ(
+      'mix_q10',
+      'Durante la fotosíntesis en las plantas verdes, ¿qué gas se absorbe de la atmósfera para sintetizar glucosa?',
+      [
+        'Dióxido de carbono (CO₂)',
+        'Nitrógeno molecular (N₂)',
+        'Argón (Ar)',
+        'Metano (CH₄)',
+      ],
+      'A',
+      {
+        subjectTag: 'Biología',
+      }
+    ),
+    mkManualQ(
+      'mix_q11',
+      'Si una disolución acuosa registra un pH igual a 3 a 25 °C, se clasifica químicamente como:',
+      [
+        'Ácida',
+        'Neutra',
+        'Básica o alcalina',
+        'Saturada de sales neutras',
+      ],
+      'A',
+      {
+        subjectTag: 'Química',
+      }
+    ),
+    mkManualQ(
+      'mix_q12',
+      'Verdadero o falso: en un cambio físico (como la fusión del hielo) se conserva la composición química de la sustancia.',
+      ['Verdadero', 'Falso'],
+      'A',
+      {
+        subjectTag: 'Química · V/F',
+      }
+    ),
+    mkManualQ(
+      'mix_q13',
+      'En el Sistema Internacional de Unidades (SI), ¿cuál es la unidad estándar para medir la fuerza?',
+      [
+        'Newton (N)',
+        'Julio (J)',
+        'Vatio (W)',
+        'Pascal (Pa)',
+      ],
+      'A',
+      {
+        subjectTag: 'Física',
+      }
+    ),
+    mkPresetQ(
+      'mix_q14',
+      'Pregunta abierta: explica la diferencia entre velocidad y aceleración en el movimiento rectilíneo y da un ejemplo cotidiano.',
+      [],
+      {
+        subjectTag: 'Física · Desarrollo',
+        answerMode: 'open',
+        points: 3,
+        workSpaceLines: 4,
+        teacherNote: 'Velocidad mide cambio de posición/tiempo; aceleración mide cambio de velocidad/tiempo.',
+      }
+    ),
+
+    // Bloque 4: Razonamiento Cuantitativo y Matemáticas (6)
+    mkPresetQ(
+      'mix_q15',
+      'Calcula el resultado de la siguiente operación combinada:',
+      [
+        createSlotNode('A', { min: 4, max: 14, allowZero: false }),
+        { id: 'mix_op15a', type: 'op', symbol: '×' },
+        createSlotNode('B', { min: 2, max: 9, allowZero: false }),
+        { id: 'mix_op15b', type: 'op', symbol: '+' },
+        createSlotNode('C', { min: 5, max: 20, allowZero: false }),
+      ],
+      {
+        sectionTitle: 'Sección IV — Razonamiento Matemático',
+        subjectTag: 'Aritmética',
+        points: 2,
+        workSpaceLines: 2,
+      }
+    ),
+    mkPresetQ(
+      'mix_q16',
+      'Resuelve la suma de fracciones propias y simplifica:',
+      [
+        properFrac('A', 'B', 2, 6, 10),
+        { id: 'mix_op16', type: 'op', symbol: '+' },
+        properFrac('C', 'D', 2, 5, 9),
+      ],
+      {
+        subjectTag: 'Fracciones',
+        points: 2,
+        workSpaceLines: 3,
+      }
+    ),
+    makeFigureQuestion(
+      'mix_q17',
+      'Determina el área del rectángulo mostrado:',
+      'rectangle',
+      'area',
+      'cm',
+      {
+        b: { mode: 'random', min: 5, max: 14, parity: 'any' },
+        h: { mode: 'random', min: 3, max: 10, parity: 'any' },
+      },
+      { subjectTag: 'Geometría', points: 2, workSpaceLines: 2 }
+    ),
+    mkPresetQ(
+      'mix_q18',
+      'Calcula la derivada respecto a x:',
+      [
+        {
+          id: 'mix_der18',
+          type: 'derivative',
+          kind: 'first',
+          variable: 'x',
+          expr: [
+            createSlotNode('A', { min: 2, max: 6, allowZero: false }),
+            {
+              id: 'mix_pw18',
+              type: 'power',
+              base: [{ id: 'mix_x18a', type: 'var', symbol: 'x' }],
+              exp: [{ id: 'mix_e18', type: 'number', value: '2' }],
+            },
+            { id: 'mix_op18', type: 'op', symbol: '+' },
+            createSlotNode('B', { min: 2, max: 9, allowZero: false }),
+            { id: 'mix_x18b', type: 'var', symbol: 'x' },
+          ],
+        },
+      ],
+      { subjectTag: 'Cálculo', points: 2, workSpaceLines: 2 }
+    ),
+    mkManualQ(
+      'mix_q19',
+      'Un estudiante obtuvo 8, 9, 7 y 10 en cuatro evaluaciones parciales. ¿Cuál es su promedio aritmético?',
+      ['8.5', '8.0', '9.0', '7.5'],
+      'A',
+      {
+        subjectTag: 'Estadística descriptiva',
+        teacherNote: '(8+9+7+10)/4 = 34/4 = 8.5.',
+      }
+    ),
+    mkPresetQ(
+      'mix_q20',
+      'Pregunta abierta: ¿de qué manera interpretas los resultados de una encuesta donde la mediana difiere mucho de la media?',
+      [],
+      {
+        subjectTag: 'Análisis de datos',
+        answerMode: 'open',
+        points: 3,
+        workSpaceLines: 4,
+        teacherNote: 'Presencia de valores atípicos o distribución asimétrica que sesga la media.',
+      }
+    ),
+  ];
+
+  return {
+    id: 'builtin_exam_multidisciplinary',
+    name: 'Evaluación Multidisciplinaria Mixta',
+    description:
+      '20 reactivos que combinan lectura crítica, historia, ciencias naturales, Verdadero/Falso, matemáticas aleatorias y desarrollo abierto.',
+    kind: 'exam',
+    subjectMode: 'mixed',
+    subjectName: 'Multidisciplinario',
+    builtIn: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    cover,
+    questions,
+    exportSettings: {
+      versionCount: 4,
+      examsPerFolder: 4,
+      optionCount: 4,
+      paperSize: 'letter',
+      seed: 'MIXT26',
+      showOptionsOnExam: true,
+    },
+  };
+}
+
+function buildPresetExamReadingHumanities(): ExamTemplate {
+  const cover = createBlankCover();
+  cover.institution = 'Departamento de Lengua y Humanidades';
+  cover.title = 'Comprensión Lectora y Redacción';
+  cover.subtitle = 'Análisis textual, gramática, argumentación e historia cultural';
+  cover.duration = '80 min';
+  cover.style = 'academic';
+  cover.typography = {
+    institution: { font: 'cinzel', sizePt: 10.5, align: 'center', bold: true },
+    title: { font: 'playfair', sizePt: 30, align: 'center', bold: true },
+    subtitle: { font: 'garamond', sizePt: 14, align: 'center', bold: false },
+    instructions: { font: 'serif', sizePt: 10.5, align: 'left', bold: false },
+  };
+  cover.instructions =
+    'Lee cuidadosamente cada texto antes de contestar los reactivos asociados. Marca tu elección en la hoja de alveolos y redacta con claridad las respuestas de desarrollo.';
+
+  const textA =
+    'En los relatos de viajes del siglo XIX, la crónica oscilaba entre la observación científica y el asombro literario. Quienes navegaban ríos poco cartografiados registraban temperaturas y altitudes con rigor, pero también describían la niebla, el rumor de las selvas y la hospitalidad de los poblados ribereños como fragmentos de una experiencia irrepetible.';
+  const textB =
+    'La traducción literaria no consiste en sustituir palabra por palabra como en un inventario mecánico; exige escuchar el ritmo de la voz original para recrear en otra lengua el mismo silencio, la misma ironía o la misma urgencia emotiva.';
+  const textC =
+    'Aunque el debate público suele resumirse en eslóganes breves, una ciudadanía informada contrasta fuentes verificables, distingue un dato estadístico de una opinión personal y reconoce los matices antes de emitir un juicio definitivo.';
+
+  const questions: Question[] = [
+    mkManualQ(
+      'lec_q01',
+      '¿Cuál es la tesis central del fragmento sobre las crónicas de viaje del siglo XIX?',
+      [
+        'Combinaban la medición científica con la sensibilidad narrativa',
+        'Eran documentos puramente ficticios sin valor geográfico',
+        'Excluían cualquier mención a las comunidades locales',
+        'Se redactaban únicamente en verso clásico',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección I — Análisis de Texto Literario',
+        subjectTag: 'Comprensión lectora',
+        contextTitle: 'Texto A · Crónicas entre ciencia y literatura',
+        contextText: textA,
+      }
+    ),
+    mkManualQ(
+      'lec_q02',
+      'Según el Texto A, ¿qué dato medían con precisión los viajeros?',
+      ['Temperaturas y altitudes', 'Precios portuarios', 'Horas de teatro', 'Impuestos aduanales'],
+      'A',
+      { subjectTag: 'Comprensión literal' }
+    ),
+    mkManualQ(
+      'lec_q03',
+      'Verdadero o falso: el autor del Texto A afirma que los cronistas evitaban describir paisajes naturales.',
+      ['Verdadero', 'Falso'],
+      'B',
+      { subjectTag: 'Comprensión lectora · V/F' }
+    ),
+    mkManualQ(
+      'lec_q04',
+      '¿A qué categoría gramatical pertenece la palabra «poco» en «ríos poco cartografiados»?',
+      ['Adverbio de cantidad', 'Sustantivo común', 'Preposición de lugar', 'Pronombre relativo'],
+      'A',
+      { subjectTag: 'Gramática' }
+    ),
+    mkPresetQ(
+      'lec_q05',
+      'Pregunta abierta: ¿por qué consideras valiosa la unión de datos objetivos y descripciones humanas en una crónica?',
+      [],
+      {
+        subjectTag: 'Interpretación escrita',
+        answerMode: 'open',
+        points: 3,
+        workSpaceLines: 4,
+        teacherNote: 'Mencionar contexto histórico + sensibilidad testimonial.',
+        stopAfter: true,
+        stopMessage: 'Fin de la Sección I. Continúa con la Lectura B.',
+      }
+    ),
+
+    mkManualQ(
+      'lec_q06',
+      'En el Texto B, ¿con qué compara el autor una mala traducción literal?',
+      [
+        'Con un inventario mecánico palabra por palabra',
+        'Con una orquesta sinfónica bien afinada',
+        'Con una conversación espontánea entre amigos',
+        'Con una pintura al óleo sobre lienzo',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección II — Traducción, Estilo y Semántica',
+        subjectTag: 'Lectura inferencial',
+        contextTitle: 'Texto B · El oficio de traducir',
+        contextText: textB,
+      }
+    ),
+    mkManualQ(
+      'lec_q07',
+      'De acuerdo con el Texto B, ¿qué elementos debe recrear una buena traducción?',
+      [
+        'El ritmo, la ironía, los silencios y la carga emotiva',
+        'Únicamente las fechas y los nombres propios',
+        'La tipografía exacta de la portada original',
+        'Un glosario técnico al final de cada página',
+      ],
+      'A',
+      { subjectTag: 'Análisis estilístico' }
+    ),
+    mkManualQ(
+      'lec_q08',
+      'En la oración «exige escuchar el ritmo de la voz original», un sinónimo contextual de «exige» es:',
+      ['Demanda', 'Evita', 'Ignora', 'Suspende'],
+      'A',
+      { subjectTag: 'Léxico en contexto' }
+    ),
+    mkManualQ(
+      'lec_q09',
+      'Verdadero o falso: el Texto B sostiene que basta conocer un diccionario bilingüe para traducir literatura.',
+      ['Verdadero', 'Falso'],
+      'B',
+      { subjectTag: 'Lectura crítica · V/F' }
+    ),
+    mkManualQ(
+      'lec_q10',
+      '¿Qué figura retórica predomina en «recrear en otra lengua el mismo silencio»?',
+      ['Metáfora / sinestesia expresiva', 'Onomatopeya directa', 'Hipérbaton forzado', 'Rima consonante'],
+      'A',
+      { subjectTag: 'Retórica' }
+    ),
+
+    mkManualQ(
+      'lec_q11',
+      'Según el Texto C, ¿qué caracteriza a una ciudadanía informada frente al debate público?',
+      [
+        'Contrastar fuentes verificables y distinguir hechos de opiniones',
+        'Repetir eslóganes breves sin verificar su origen',
+        'Rechazar cualquier dato estadístico por principio',
+        'Opinar antes de escuchar argumentos contrarios',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección III — Argumentación y Redacción Crítica',
+        subjectTag: 'Pensamiento crítico',
+        contextTitle: 'Texto C · Información y criterio público',
+        contextText: textC,
+      }
+    ),
+    mkManualQ(
+      'lec_q12',
+      '¿Cuál de los siguientes enunciados expresa un hecho verificable y no una mera valoración subjetiva?',
+      [
+        'La encuesta entrevistó a 1,200 estudiantes de educación media en marzo',
+        'El diseño actual es el más hermoso jamás imaginado',
+        'Ese discurso resultó aburrido para todo el público',
+        'Ninguna reforma educativa debería aprobarse jamás',
+      ],
+      'A',
+      { subjectTag: 'Argumentación' }
+    ),
+    mkManualQ(
+      'lec_q13',
+      '¿Qué signo de puntuación es adecuado para introducir una enumeración explicativa anunciada previamente?',
+      ['Dos puntos (:)', 'Comillas angulares solamente', 'Signo de exclamación de cierre', 'Guion de diálogo'],
+      'A',
+      { subjectTag: 'Ortografía' }
+    ),
+    mkManualQ(
+      'lec_q14',
+      'Identifica la oración correctamente acentuada según las reglas generales del español:',
+      [
+        'El ensayo histórico examinó el tránsito hacia la modernidad',
+        'El ensayo historico examino el transito hacia la modernidad',
+        'Él ensayo histórico examino el tránsito hacía la modernidad',
+        'El ensayó histórico examinó el tránsitó hacia la modernidad',
+      ],
+      'A',
+      { subjectTag: 'Ortografía y acentuación' }
+    ),
+    mkManualQ(
+      'lec_q15',
+      'Verdadero o falso: distinguir entre datos comprobables y opiniones fortalece la calidad del debate ciudadano.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Argumentación · V/F' }
+    ),
+
+    mkManualQ(
+      'lec_q16',
+      '¿Qué conector introduce adecuadamente una consecuencia lógica en un párrafo argumentativo?',
+      ['Por consiguiente,', 'Sin embargo,', 'No obstante,', 'En contraste,'],
+      'A',
+      {
+        sectionTitle: 'Sección IV — Síntesis y Producción Escrita',
+        subjectTag: 'Cohesión textual',
+      }
+    ),
+    mkManualQ(
+      'lec_q17',
+      'En una reseña académica, la parte donde el autor valora los méritos y limitaciones de la obra corresponde a:',
+      ['El comentario crítico', 'La ficha bibliográfica inicial', 'El índice onomástico', 'La dedicatoria'],
+      'A',
+      { subjectTag: 'Géneros discursivos' }
+    ),
+    mkManualQ(
+      'lec_q18',
+      '¿Cuál de las siguientes palabras es esdrújula y siempre lleva tilde?',
+      ['Análisis', 'Reloj', 'Camión', 'Pared'],
+      'A',
+      { subjectTag: 'Ortografía' }
+    ),
+    mkPresetQ(
+      'lec_q19',
+      'Pregunta abierta: redacta un párrafo breve (4 a 5 líneas) defendiendo una postura sobre la lectura digital frente al libro impreso usando al menos un conector argumentativo.',
+      [],
+      {
+        subjectTag: 'Redacción',
+        answerMode: 'open',
+        points: 4,
+        workSpaceLines: 5,
+        teacherNote: 'Evaluar tesis clara, argumento coherente, conector y ortografía.',
+      }
+    ),
+    mkPresetQ(
+      'lec_q20',
+      'Pregunta abierta: resume en tres oraciones la idea principal compartida por los Textos A, B y C sobre el valor del lenguaje y la observación.',
+      [],
+      {
+        subjectTag: 'Síntesis integral',
+        answerMode: 'open',
+        points: 4,
+        workSpaceLines: 4,
+        teacherNote: 'Integrar rigor, sensibilidad expresiva y verificación crítica.',
+      }
+    ),
+  ];
+
+  return {
+    id: 'builtin_exam_reading_humanities',
+    name: 'Comprensión Lectora y Redacción',
+    description:
+      '20 reactivos basados en lecturas extensas, análisis textual, gramática, Verdadero/Falso y ensayos breves de redacción.',
+    kind: 'exam',
+    subjectMode: 'other',
+    subjectName: 'Comprensión Lectora',
+    builtIn: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    cover,
+    questions,
+    exportSettings: {
+      versionCount: 3,
+      examsPerFolder: 3,
+      optionCount: 4,
+      paperSize: 'letter',
+      seed: 'LECT26',
+      showOptionsOnExam: true,
+    },
+  };
+}
+
+function buildPresetExamNaturalSciences(): ExamTemplate {
+  const cover = createBlankCover();
+  cover.institution = 'Academia de Ciencias Experimentales';
+  cover.title = 'Ciencias Naturales Integradas';
+  cover.subtitle = 'Biología, química general, física y método científico';
+  cover.duration = '85 min';
+  cover.style = 'minimal';
+  cover.typography = {
+    institution: { font: 'montserrat', sizePt: 10, align: 'left', bold: true },
+    title: { font: 'inter', sizePt: 30, align: 'left', bold: true },
+    subtitle: { font: 'inter', sizePt: 13.5, align: 'left', bold: false },
+    instructions: { font: 'inter', sizePt: 10, align: 'left', bold: false },
+  };
+
+  const caseEco =
+    'En un humedal costero se midió durante seis meses la concentración de oxígeno disuelto tras el aumento de fertilizantes agrícolas arrastrados por la lluvia. Las algas microscópicas crecieron con rapidez en la superficie (eutrofización), bloquearon la luz solar hacia el fondo y disminuyeron el oxígeno disponible para peces y crustáceos.';
+
+  const questions: Question[] = [
+    mkManualQ(
+      'sci_q01',
+      'De acuerdo con el caso del humedal, ¿qué desencadenó inicialmente la proliferación excesiva de algas?',
+      [
+        'El ingreso de fertilizantes ricos en nutrientes por escorrentía agrícola',
+        'La congelación estacional de la superficie marina',
+        'Un descenso brusco del nivel de luz solar anual',
+        'La introducción de peces depredadores de gran tamaño',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección I — Ecología y Biología',
+        subjectTag: 'Ecología · Caso experimental',
+        contextTitle: 'Caso de estudio · Eutrofización en humedales',
+        contextText: caseEco,
+      }
+    ),
+    mkManualQ(
+      'sci_q02',
+      '¿Qué consecuencia directa provocó el bloqueo de luz hacia las plantas del fondo?',
+      [
+        'Menos fotosíntesis y caída del oxígeno disuelto para la fauna acuática',
+        'Duplicación inmediata del tamaño de los crustáceos',
+        'Evaporación total del humedal en menos de una semana',
+        'Desaparición permanente de las lluvias costeras',
+      ],
+      'A',
+      { subjectTag: 'Ecosistemas' }
+    ),
+    mkManualQ(
+      'sci_q03',
+      'Verdadero o falso: en una cadena trófica, los organismos autótrofos constituyen el primer nivel productor.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Biología · V/F' }
+    ),
+    mkManualQ(
+      'sci_q04',
+      '¿Qué molécula almacena la información genética hereditaria en la mayoría de los seres vivos?',
+      ['ADN (ácido desoxirribonucleico)', 'Glucógeno hepático', 'Clorofila A', 'Hemoglobina'],
+      'A',
+      { subjectTag: 'Genética básica' }
+    ),
+    mkManualQ(
+      'sci_q05',
+      '¿Cuál es la diferencia fundamental entre una célula procariota y una eucariota?',
+      [
+        'La eucariota posee núcleo delimitado por membrana; la procariota carece de él',
+        'La procariota siempre mide más de diez centímetros',
+        'La eucariota carece por completo de material genético',
+        'Solo las procariotas realizan síntesis de proteínas',
+      ],
+      'A',
+      { subjectTag: 'Biología celular' }
+    ),
+
+    mkManualQ(
+      'sci_q06',
+      'Un átomo neutro tiene 11 protones y 12 neutrones. ¿Cuál es su número atómico (Z) y cuántos electrones posee?',
+      ['Z = 11 y 11 electrones', 'Z = 12 y 12 electrones', 'Z = 23 y 11 electrones', 'Z = 11 y 23 electrones'],
+      'A',
+      {
+        sectionTitle: 'Sección II — Química General',
+        subjectTag: 'Estructura atómica',
+      }
+    ),
+    mkManualQ(
+      'sci_q07',
+      '¿Qué tipo de enlace químico implica compartición de pares de electrones entre átomos no metálicos?',
+      ['Enlace covalente', 'Enlace iónico puro', 'Puente metálico', 'Fuerza nuclear fuerte'],
+      'A',
+      { subjectTag: 'Enlaces químicos' }
+    ),
+    mkManualQ(
+      'sci_q08',
+      'Verdadero o falso: según la ley de conservación de la masa, la masa total de los reactivos es igual a la de los productos en una reacción balanceada.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Estequiometría · V/F' }
+    ),
+    mkManualQ(
+      'sci_q09',
+      '¿Qué cambio de estado corresponde al paso directo de sólido a gas sin pasar por líquido?',
+      ['Sublimación', 'Condensación', 'Solidificación', 'Decantación'],
+      'A',
+      { subjectTag: 'Estados de agregación' }
+    ),
+    mkManualQ(
+      'sci_q10',
+      'Si una mezcla presenta dos fases visibles (como agua y aceite), se clasifica como:',
+      ['Mezcla heterogénea', 'Disolución homogénea', 'Elemento puro', 'Compuesto iónico'],
+      'A',
+      { subjectTag: 'Materia y mezclas' }
+    ),
+
+    mkPresetQ(
+      'sci_q11',
+      'Calcula la densidad (en g/cm³) usando la razón masa ÷ volumen para una muestra experimental:',
+      [
+        {
+          id: 'sci_fr11',
+          type: 'fraction',
+          num: [createSlotNode('M', { min: 20, max: 90, parity: 'even', allowZero: false })],
+          den: [createSlotNode('V', { min: 2, max: 10, parity: 'any', allowZero: false })],
+        },
+      ],
+      {
+        sectionTitle: 'Sección III — Física y Medición Cuantitativa',
+        subjectTag: 'Física · Densidad',
+        points: 2,
+        workSpaceLines: 2,
+      }
+    ),
+    mkManualQ(
+      'sci_q12',
+      'De acuerdo con la segunda ley de Newton (F = m · a), si duplicas la fuerza neta manteniendo constante la masa, la aceleración:',
+      ['Se duplica', 'Se reduce a la mitad', 'Permanece idéntica', 'Se vuelve cero'],
+      'A',
+      { subjectTag: 'Dinámica' }
+    ),
+    mkManualQ(
+      'sci_q13',
+      '¿Qué forma de energía depende directamente de la masa y de la altura de un cuerpo respecto al suelo?',
+      [
+        'Energía potencial gravitatoria',
+        'Energía nuclear de fisión',
+        'Energía química de enlace',
+        'Energía magnética inducida',
+      ],
+      'A',
+      { subjectTag: 'Energía mecánica' }
+    ),
+    mkManualQ(
+      'sci_q14',
+      'Verdadero o falso: en un circuito eléctrico conectado en serie, la corriente eléctrica que atraviesa cada resistencia es la misma.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Electricidad · V/F' }
+    ),
+    mkPresetQ(
+      'sci_q15',
+      'Calcula la energía cinética simplificada (½ · m · v²) para los parámetros asignados al móvil:',
+      [
+        { id: 'sci_k15', type: 'number', value: '0.5' },
+        { id: 'sci_op15a', type: 'op', symbol: '×' },
+        createSlotNode('M', { min: 2, max: 10, parity: 'even', allowZero: false }),
+        { id: 'sci_op15b', type: 'op', symbol: '×' },
+        {
+          id: 'sci_p15',
+          type: 'power',
+          base: [createSlotNode('V', { min: 2, max: 8, allowZero: false })],
+          exp: [{ id: 'sci_e15', type: 'number', value: '2' }],
+        },
+      ],
+      { subjectTag: 'Física · Energía', points: 2, workSpaceLines: 3 }
+    ),
+
+    mkManualQ(
+      'sci_q16',
+      'En el método científico, ¿qué nombre recibe la suposición fundamentada que se somete a prueba experimental?',
+      ['Hipótesis', 'Conclusión final', 'Variable dependiente', 'Anexo bibliográfico'],
+      'A',
+      {
+        sectionTitle: 'Sección IV — Método Científico y Análisis',
+        subjectTag: 'Método científico',
+      }
+    ),
+    mkManualQ(
+      'sci_q17',
+      'En un experimento controlado para probar un medicamento, el grupo que no recibe el principio activo sino una sustancia inocua sirve como:',
+      ['Grupo control', 'Error sistemático', 'Muestra contaminada', 'Constante universal'],
+      'A',
+      { subjectTag: 'Diseño experimental' }
+    ),
+    mkManualQ(
+      'sci_q18',
+      '¿Cuál de las siguientes fuentes de energía es renovable y no produce emisiones directas de CO₂ durante su operación?',
+      ['Energía solar fotovoltaica', 'Carbón mineral', 'Gasolina refinada', 'Diésel pesado'],
+      'A',
+      { subjectTag: 'Sustentabilidad' }
+    ),
+    mkPresetQ(
+      'sci_q19',
+      'Pregunta abierta: diseña un breve experimento escolar para comprobar si la luz afecta la germinación de semillas (menciona variable manipulada y grupo control).',
+      [],
+      {
+        subjectTag: 'Investigación',
+        answerMode: 'open',
+        points: 4,
+        workSpaceLines: 5,
+        teacherNote: 'Luz como variable independiente, agua/temperatura constantes y grupo testigo.',
+      }
+    ),
+    mkPresetQ(
+      'sci_q20',
+      'Pregunta abierta: explica qué medidas agrícolas podrían reducir la eutrofización descrita en el caso del humedal.',
+      [],
+      {
+        subjectTag: 'Propuesta ambiental',
+        answerMode: 'open',
+        points: 3,
+        workSpaceLines: 4,
+        teacherNote: 'Control de dosis de fertilizantes, barreras vegetales ribereñas, abonos orgánicos.',
+      }
+    ),
+  ];
+
+  return {
+    id: 'builtin_exam_natural_sciences',
+    name: 'Ciencias Naturales (Biología, Química y Física)',
+    description:
+      '20 reactivos de ciencias experimentales con casos ambientales, preguntas conceptuales, Verdadero/Falso, cálculos aleatorios y diseño experimental.',
+    kind: 'exam',
+    subjectMode: 'other',
+    subjectName: 'Ciencias Naturales',
+    builtIn: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    cover,
+    questions,
+    exportSettings: {
+      versionCount: 4,
+      examsPerFolder: 4,
+      optionCount: 4,
+      paperSize: 'letter',
+      seed: 'CIEN26',
+      showOptionsOnExam: true,
+    },
+  };
+}
+
+function buildPresetExamHistoryGeography(): ExamTemplate {
+  const cover = createBlankCover();
+  cover.institution = 'Academia de Historia y Geografía';
+  cover.title = 'Historia Universal y Geografía';
+  cover.subtitle = 'Procesos históricos, cartografía, demografía y análisis documental';
+  cover.duration = '75 min';
+  cover.style = 'academic';
+  cover.typography = {
+    institution: { font: 'cinzel', sizePt: 10.5, align: 'center', bold: true },
+    title: { font: 'garamond', sizePt: 29, align: 'center', bold: true },
+    subtitle: { font: 'serif', sizePt: 13, align: 'center', bold: false },
+    instructions: { font: 'serif', sizePt: 10, align: 'left', bold: false },
+  };
+  cover.instructions =
+    'Lee atentamente cada documento histórico o situación geográfica antes de elegir tu respuesta en la hoja de alveolos. En los reactivos abiertos fundamenta con causas y consecuencias.';
+
+  const docRevolucion =
+    'Entre 1760 y 1840, la introducción de la máquina de vapor y la mecanización textil transformaron la producción artesanal en manufactura fabril. Este cambio impulsó la migración acelerada del campo hacia las ciudades industriales y redefinió las rutas comerciales globales.';
+
+  const docCartografia =
+    'Al representar una superficie esférica sobre un plano bidimensional, toda proyección cartográfica introduce algún grado de deformación en área, forma o distancia. La proyección de Mercator conserva los ángulos y resulta útil para la navegación, aunque exagera el tamaño de las regiones cercanas a los polos.';
+
+  const questions: Question[] = [
+    mkManualQ(
+      'hist_q01',
+      '¿Qué fuente de energía y máquina simbolizaron la Primera Revolución Industrial según el documento?',
+      [
+        'La máquina de vapor alimentada por carbón mineral',
+        'La energía nuclear aplicada al transporte ferroviario',
+        'Los paneles fotovoltaicos de uso doméstico',
+        'La computación electrónica en fábricas automatizadas',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección I — Edad Moderna y Revolución Industrial',
+        subjectTag: 'Historia Universal',
+        contextTitle: 'Fuente primaria · Inicios de la industrialización',
+        contextText: docRevolucion,
+      }
+    ),
+    mkManualQ(
+      'hist_q02',
+      'Verdadero o falso: la industrialización favoreció la concentración de población trabajadora en centros urbanos.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Historia · V/F' }
+    ),
+    mkManualQ(
+      'hist_q03',
+      '¿En qué país europeo se inició principalmente la Primera Revolución Industrial durante el siglo XVIII?',
+      ['Gran Bretaña', 'Portugal', 'Grecia', 'Suiza'],
+      'A',
+      { subjectTag: 'Historia Universal' }
+    ),
+    mkManualQ(
+      'hist_q04',
+      '¿Qué movimiento intelectual del siglo XVIII defendió la razón, la división de poderes y los derechos ciudadanos frente al absolutismo?',
+      ['La Ilustración', 'El Feudalismo', 'El Mercantilismo medieval', 'El Manierismo'],
+      'A',
+      { subjectTag: 'Historia Universal' }
+    ),
+    mkManualQ(
+      'hist_q05',
+      '¿Qué pensador ilustrado propuso la separación de poderes en Legislativo, Ejecutivo y Judicial?',
+      ['Montesquieu', 'Maquiavelo', 'Marco Polo', 'Ptolomeo'],
+      'A',
+      {
+        subjectTag: 'Pensamiento Político',
+        stopAfter: true,
+        stopMessage: 'Fin de la Sección I. Espera la indicación del docente para continuar.',
+      }
+    ),
+    mkManualQ(
+      'hist_q06',
+      '¿Qué acontecimiento de 1789 marcó simbólicamente el inicio de la Revolución Francesa?',
+      [
+        'La toma de la Bastilla en París',
+        'La firma del Tratado de Tordesillas',
+        'La caída del Imperio Romano de Oriente',
+        'La fundación de la Organización de las Naciones Unidas',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección II — Mundo Contemporáneo',
+        subjectTag: 'Historia Contemporánea',
+      }
+    ),
+    mkManualQ(
+      'hist_q07',
+      'Verdadero o falso: la Declaración de los Derechos del Hombre y del Ciudadano de 1789 estableció el principio de igualdad ante la ley.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Historia · V/F' }
+    ),
+    mkManualQ(
+      'hist_q08',
+      '¿Cuál fue una consecuencia geopolítica directa de la Segunda Guerra Mundial en 1945?',
+      [
+        'La creación de la Organización de las Naciones Unidas (ONU) y el inicio de la Guerra Fría',
+        'La unificación del Sacro Imperio Romano Germánico',
+        'La apertura del primer ferrocarril de vapor en Londres',
+        'La prohibición del comercio marítimo en el Atlántico',
+      ],
+      'A',
+      { subjectTag: 'Siglo XX' }
+    ),
+    mkManualQ(
+      'hist_q09',
+      '¿Qué proceso histórico caracterizó a África y Asia entre 1947 y 1975?',
+      [
+        'La descolonización e independencia de numerosas naciones',
+        'La expansión de colonias feudales hacia Europa',
+        'La desaparición de todas las fronteras estatales',
+        'El regreso generalizado a monarquías absolutistas',
+      ],
+      'A',
+      { subjectTag: 'Historia Contemporánea' }
+    ),
+    mkPresetQ(
+      'hist_q10',
+      'Pregunta abierta: explica dos causas económicas o sociales que impulsaron los movimientos de independencia en América Latina a inicios del siglo XIX.',
+      [],
+      {
+        subjectTag: 'Historia de América',
+        answerMode: 'open',
+        points: 2,
+        workSpaceLines: 4,
+        teacherNote: 'Mencionar reformas borbónicas, desigualdad entre criollos y peninsulares, influencia ilustrada o invasión napoleónica.',
+        stopAfter: true,
+        stopMessage: 'Fin de la Sección II. Espera la indicación del docente para continuar.',
+      }
+    ),
+    mkManualQ(
+      'hist_q11',
+      'De acuerdo con el texto cartográfico, ¿por qué la proyección de Mercator distorsiona los territorios cercanos a los polos?',
+      [
+        'Porque prioriza conservar los ángulos y direcciones sobre un plano',
+        'Porque elimina por completo las líneas de longitud',
+        'Porque representa únicamente el hemisferio sur',
+        'Porque mide la altitud en lugar de la latitud',
+      ],
+      'A',
+      {
+        sectionTitle: 'Sección III — Geografía Física y Humana',
+        subjectTag: 'Cartografía',
+        contextTitle: 'Lectura · Proyecciones cartográficas',
+        contextText: docCartografia,
+      }
+    ),
+    mkManualQ(
+      'hist_q12',
+      '¿Qué línea imaginaria divide a la Tierra en hemisferio norte y hemisferio sur?',
+      ['El Ecuador (0° de latitud)', 'El Meridiano de Greenwich', 'El Trópico de Capricornio', 'El Círculo Polar Ártico'],
+      'A',
+      { subjectTag: 'Geografía Física' }
+    ),
+    mkManualQ(
+      'hist_q13',
+      'Verdadero o falso: los husos horarios se basan en la división aproximada de los 360° de la rotación terrestre en 24 franjas de 15° cada una.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Geografía · V/F' }
+    ),
+    mkManualQ(
+      'hist_q14',
+      '¿Qué tipo de placas tectónicas generan con mayor frecuencia cordilleras como los Andes o el Himalaya al colisionar?',
+      ['Límites convergentes', 'Límites exclusivamente pasivos', 'Zonas polares estáticas', 'Corrientes marinas superficiales'],
+      'A',
+      { subjectTag: 'Geografía Física' }
+    ),
+    mkManualQ(
+      'hist_q15',
+      '¿Cuál es la diferencia principal entre clima y tiempo atmosférico?',
+      [
+        'El tiempo describe condiciones momentáneas; el clima es el promedio estadístico durante décadas',
+        'El clima cambia cada hora y el tiempo dura varios siglos',
+        'El clima solo ocurre en océanos y el tiempo en montañas',
+        'No existe diferencia; ambos términos son sinónimos exactos',
+      ],
+      'A',
+      { subjectTag: 'Climatología' }
+    ),
+    mkManualQ(
+      'hist_q16',
+      '¿Qué indicador demográfico mide el número promedio de habitantes por kilómetro cuadrado en un territorio?',
+      ['Densidad de población', 'Tasa de alfabetización', 'Producto interno bruto', 'Altitud media'],
+      'A',
+      { subjectTag: 'Geografía Humana' }
+    ),
+    mkManualQ(
+      'hist_q17',
+      '¿Qué factor natural favorece históricamente el asentamiento de grandes civilizaciones agrícolas como Mesopotamia y Egipto?',
+      [
+        'La cercanía a grandes ríos con llanuras fértiles',
+        'La presencia permanente de glaciares continentales',
+        'Las mesetas desérticas por encima de 5,000 m',
+        'La ausencia total de estaciones climáticas',
+      ],
+      'A',
+      { subjectTag: 'Geografía Histórica' }
+    ),
+    mkManualQ(
+      'hist_q18',
+      'Verdadero o falso: las fuentes primarias en historia son testimonios, documentos u objetos producidos directamente durante la época estudiada.',
+      ['Verdadero', 'Falso'],
+      'A',
+      { subjectTag: 'Metodología · V/F' }
+    ),
+    mkManualQ(
+      'hist_q19',
+      '¿Qué sector económico agrupa actividades como el comercio, la educación, el transporte y los servicios financieros?',
+      ['Sector terciario', 'Sector primario', 'Sector extractivo', 'Sector agropecuario'],
+      'A',
+      { subjectTag: 'Geografía Económica' }
+    ),
+    mkPresetQ(
+      'hist_q20',
+      'Pregunta abierta: analiza brevemente cómo influye la ubicación geográfica de una ciudad (costa, valle o montaña) en sus actividades económicas.',
+      [],
+      {
+        subjectTag: 'Geografía Humana',
+        answerMode: 'open',
+        points: 2,
+        workSpaceLines: 4,
+        teacherNote: 'Evaluar relación coherente entre relieve/acceso marítimo y comercio, agricultura, industria o turismo.',
+      }
+    ),
+  ];
+
+  return {
+    id: 'builtin_exam_history_geography',
+    name: 'Historia Universal y Geografía',
+    description:
+      '20 reactivos exclusivos de historia y geografía con fuentes primarias, cartografía, Verdadero/Falso y análisis histórico.',
+    kind: 'exam',
+    subjectMode: 'other',
+    subjectName: 'Historia y Geografía',
+    builtIn: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    cover,
+    questions,
+    exportSettings: {
+      versionCount: 4,
+      examsPerFolder: 4,
+      optionCount: 4,
+      paperSize: 'letter',
+      seed: 'HIST26',
+      showOptionsOnExam: true,
+    },
+  };
+}
+
 export const BUILT_IN_TEMPLATES: Template[] = [
   buildPresetExamAlgebra(),
   buildPresetExamCalculus(),
@@ -2246,6 +3429,10 @@ export const BUILT_IN_TEMPLATES: Template[] = [
   buildPresetExamGeometry(),
   buildPresetExamCalculusGraphs(),
   buildPresetExamSystemsIntegrated(),
+  buildPresetExamMultidisciplinary(),
+  buildPresetExamReadingHumanities(),
+  buildPresetExamNaturalSciences(),
+  buildPresetExamHistoryGeography(),
   ...buildPresetCovers(),
 ];
 
@@ -2253,10 +3440,29 @@ export const BUILT_IN_TEMPLATES: Template[] = [
 /* Pure template builders & instantiation                                     */
 /* -------------------------------------------------------------------------- */
 
-export function createBlankTemplate(kind: TemplateKind, name?: string): Template {
+export function createBlankTemplate(
+  kind: TemplateKind,
+  name?: string,
+  subjectOptions?: { subjectMode?: ExamSubjectMode; subjectName?: string }
+): Template {
   const now = new Date().toISOString();
+  const subjectMode = normalizeSubjectMode(subjectOptions?.subjectMode);
+  const subjectName =
+    subjectMode === 'math'
+      ? 'Matemáticas'
+      : subjectMode === 'other'
+        ? subjectOptions?.subjectName?.trim() || 'Materia específica'
+        : subjectOptions?.subjectName?.trim() || 'Multidisciplinario';
+
   const baseCover = createBlankCover();
-  baseCover.title = kind === 'cover' ? 'Diseño de carátula' : 'Examen desde plantilla';
+  baseCover.title =
+    kind === 'cover'
+      ? 'Diseño de carátula'
+      : subjectMode === 'math'
+        ? 'Plantilla de Matemáticas'
+        : subjectMode === 'other' && subjectOptions?.subjectName?.trim()
+          ? `Plantilla de ${subjectOptions.subjectName.trim()}`
+          : 'Examen desde plantilla';
   baseCover.typography = createDefaultCoverTypography();
 
   if (kind === 'exam') {
@@ -2265,6 +3471,8 @@ export function createBlankTemplate(kind: TemplateKind, name?: string): Template
       name: (name ?? '').trim() || 'Nueva plantilla de examen',
       description: '',
       kind: 'exam',
+      subjectMode,
+      subjectName,
       builtIn: false,
       createdAt: now,
       updatedAt: now,
@@ -2307,6 +3515,8 @@ export function createTemplateFromExam(
       name: name.trim() || exam.cover.title.trim() || 'Plantilla de examen',
       description: description.trim(),
       kind: 'exam',
+      subjectMode: normalizeSubjectMode(exam.subjectMode),
+      subjectName: exam.subjectName?.trim() || undefined,
       builtIn: false,
       createdAt: now,
       updatedAt: now,
@@ -2344,11 +3554,17 @@ export function duplicateTemplate(source: Template): Template {
  * ever mutating the original template. Always assigns a new exam ID and seed.
  */
 export function instantiateExamFromTemplate(template: Template): Exam {
-  const fresh = createBlankExam();
+  const fresh = createBlankExam(
+    template.kind === 'exam'
+      ? { subjectMode: template.subjectMode, subjectName: template.subjectName }
+      : undefined
+  );
   fresh.cover = deepClone(normalizeCover(template.cover));
   fresh.exportSettings.seed = generateRandomSeed();
 
   if (template.kind === 'exam') {
+    fresh.subjectMode = normalizeSubjectMode(template.subjectMode);
+    fresh.subjectName = template.subjectName?.trim() || fresh.subjectName;
     fresh.questions = deepClone(template.questions);
     fresh.exportSettings = {
       ...deepClone(template.exportSettings),

@@ -4,7 +4,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import type { AuthRecord, Exam, Template, TemplateKind } from './types/exam';
+import type { AuthRecord, Exam, ExamSubjectMode, Template, TemplateKind } from './types/exam';
 import { clearAuthRecord, loadAuthRecord, saveAuthRecord } from './lib/crypto';
 import { clearAllExams, createBlankExam, duplicateExam, loadExams, saveExams } from './lib/storage';
 import {
@@ -22,8 +22,10 @@ import { AuthGate } from './components/AuthGate';
 import { Gallery, type GallerySection } from './components/Gallery';
 import { ExamWorkspace } from './components/ExamWorkspace';
 import { TemplateEditor } from './components/TemplateEditor';
+import { useTheme } from './lib/theme';
 
 export default function App() {
+  const { theme, toggleTheme } = useTheme();
   const [authRecord, setAuthRecord] = useState<AuthRecord | null>(() => loadAuthRecord());
   const [unlocked, setUnlocked] = useState(false);
   const [exams, setExams] = useState<Exam[]>(() => loadExams());
@@ -87,6 +89,8 @@ export default function App() {
       <AuthGate
         existingAuth={authRecord}
         existingExamCount={exams.length}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onAuthenticated={(record) => {
           setAuthRecord(record);
           setUnlocked(true);
@@ -105,6 +109,8 @@ export default function App() {
     return (
       <TemplateEditor
         template={activeTemplate}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onUpdate={(updated) => {
           persistTemplates(userTemplates.map((t) => (t.id === updated.id ? updated : t)));
         }}
@@ -122,6 +128,8 @@ export default function App() {
     return (
       <ExamWorkspace
         exam={activeExam}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         availableCoverTemplates={allTemplates}
         onSaveTemplate={(name, description, kind) =>
           handleSaveExamAsTemplate(activeExam, name, description, kind)
@@ -141,8 +149,10 @@ export default function App() {
       activeSection={gallerySection}
       onChangeSection={setGallerySection}
       authRecord={authRecord}
-      onCreateExam={() => {
-        const fresh = createBlankExam();
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      onCreateExam={(subjectMode: ExamSubjectMode, subjectName?: string) => {
+        const fresh = createBlankExam({ subjectMode, subjectName });
         persistExams([fresh, ...exams]);
         setActiveExamId(fresh.id);
       }}
@@ -162,8 +172,8 @@ export default function App() {
         setGallerySection('exams');
         setActiveExamId(fresh.id);
       }}
-      onCreateTemplate={(kind) => {
-        const fresh = createBlankTemplate(kind);
+      onCreateTemplate={(kind, subjectMode, subjectName) => {
+        const fresh = createBlankTemplate(kind, undefined, { subjectMode, subjectName });
         persistTemplates([fresh, ...userTemplates]);
         setActiveTemplateId(fresh.id);
       }}

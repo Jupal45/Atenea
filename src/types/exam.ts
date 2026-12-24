@@ -251,6 +251,12 @@ export interface Question {
   manualCorrect: OptionLetter;
   /** Optional note shown only on the Teacher Answer Key PDF */
   teacherNote: string;
+  /** Optional subject/topic tag shown concisely for mixed-subject exams */
+  subjectTag?: string;
+  /** Optional title for a reading passage, poem, or case study attached to this question */
+  contextTitle?: string;
+  /** Optional reading passage or case context printed above the question statement */
+  contextText?: string;
   /** Optional section heading shown right before this question */
   sectionTitle?: string;
   /** When true, prints a standalone "DETÉNGASE" stop sheet after this question */
@@ -261,7 +267,14 @@ export interface Question {
 
 export type CoverStyle = 'minimal' | 'academic' | 'editorial';
 
-export type LogoAlign = 'left' | 'center' | 'right';
+export type LogoAlign =
+  | 'left'
+  | 'center'
+  | 'right'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right';
 
 export type CoverTextFont =
   | 'serif'
@@ -410,10 +423,14 @@ export interface ExportSettings {
   showOptionsOnExam: boolean;
 }
 
+export type ExamSubjectMode = 'math' | 'other' | 'mixed';
+
 export interface Exam {
   id: string;
   createdAt: string;
   updatedAt: string;
+  subjectMode?: ExamSubjectMode;
+  subjectName?: string;
   cover: CoverConfig;
   questions: Question[];
   exportSettings: ExportSettings;
@@ -448,6 +465,9 @@ export interface GeneratedQuestion {
   evaluationStatus: 'exact' | 'manual' | 'open' | 'uncomputed';
   constraintWarning?: string;
   teacherNote: string;
+  subjectTag?: string;
+  contextTitle?: string;
+  contextText?: string;
   sectionTitle?: string;
   stopAfter?: boolean;
   stopMessage?: string;
@@ -528,6 +548,8 @@ export interface TemplateBase {
 
 export interface ExamTemplate extends TemplateBase {
   kind: 'exam';
+  subjectMode?: ExamSubjectMode;
+  subjectName?: string;
   questions: Question[];
   exportSettings: ExportSettings;
   pdfDesign?: PdfDesignConfig;

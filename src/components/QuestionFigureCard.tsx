@@ -112,16 +112,16 @@ export function QuestionFigureCard({
   };
 
   return (
-    <div className="bg-[#FAFAFA] border border-[#E4E4E7] p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E4E4E7]">
+    <div className="app-panel p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-[#18181B]">{def.name}</span>
-            <span className="text-[10px] font-mono uppercase text-[#1D3557]">
+            <span className="text-xs font-semibold text-[#18181B] dark:text-white">{def.name}</span>
+            <span className="text-[10px] font-mono uppercase text-[#1D3557] dark:text-zinc-300">
               {def.dimension}
             </span>
           </div>
-          <p className="text-[11px] font-serif italic text-[#71717A]">
+          <p className="text-[11px] font-serif italic text-[#52525B] dark:text-zinc-400">
             {activeFormula ? `${activeFormula.label}: ${activeFormula.formulaText}` : def.formulaHint}
           </p>
         </div>
@@ -130,7 +130,7 @@ export function QuestionFigureCard({
           <button
             type="button"
             onClick={() => onChange(buildRandomParamConfigsForFigure(figure))}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#D4D4D8] text-xs font-medium text-[#1D3557] hover:border-[#1D3557] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-[#1D3557] dark:text-zinc-200 hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
             title="Asignar rangos aleatorios a todas las medidas necesarias"
           >
             <Shuffle className="w-3.5 h-3.5" />
@@ -139,9 +139,9 @@ export function QuestionFigureCard({
           <button
             type="button"
             onClick={onOpenGallery}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#D4D4D8] text-xs font-medium text-[#18181B] hover:border-[#1D3557] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
           >
-            <Box className="w-3.5 h-3.5 text-[#1D3557]" />
+            <Box className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
             <span>Cambiar figura</span>
           </button>
           <button
@@ -149,7 +149,7 @@ export function QuestionFigureCard({
             onClick={onRemove}
             aria-label="Quitar figura geométrica"
             title="Quitar figura"
-            className="p-1.5 text-[#71717A] hover:text-[#B91C1C] transition-colors"
+            className="p-1.5 text-[#52525B] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -158,15 +158,15 @@ export function QuestionFigureCard({
 
       {/* Formula evaluation & unit controls */}
       {formulas.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-3 border-b border-[#E4E4E7]">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
           <label className={activeFormula?.usesPi ? 'sm:col-span-6 block' : 'sm:col-span-8 block'}>
-            <span className="block text-[10px] font-medium text-[#52525B] mb-1">
+            <span className="block text-[10px] font-medium text-[#52525B] dark:text-zinc-300 mb-1">
               Fórmula a evaluar (opciones múltiples)
             </span>
             <select
               value={activeFormula?.id ?? formulas[0].id}
               onChange={(e) => handleFormulaChange(e.target.value as FigureMetricId)}
-              className="w-full h-8 bg-white border border-[#D4D4D8] px-2 text-xs text-[#18181B]"
+              className="w-full h-8 app-input px-2 text-xs"
             >
               {formulas.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -177,11 +177,11 @@ export function QuestionFigureCard({
           </label>
 
           <label className={activeFormula?.usesPi ? 'sm:col-span-3 block' : 'sm:col-span-4 block'}>
-            <span className="block text-[10px] font-medium text-[#52525B] mb-1">Unidad</span>
+            <span className="block text-[10px] font-medium text-[#52525B] dark:text-zinc-300 mb-1">Unidad</span>
             <select
               value={activeUnit}
               onChange={(e) => onChange({ ...figure, unit: e.target.value as FigureUnit })}
-              className="w-full h-8 bg-white border border-[#D4D4D8] px-2 text-xs text-[#18181B]"
+              className="w-full h-8 app-input px-2 text-xs"
             >
               {FIGURE_UNITS.map((u) => (
                 <option key={u.value || 'none'} value={u.value}>
@@ -193,15 +193,15 @@ export function QuestionFigureCard({
 
           {activeFormula?.usesPi && (
             <div className="sm:col-span-3">
-              <span className="block text-[10px] font-medium text-[#52525B] mb-1">Formato π</span>
-              <div className="inline-flex w-full h-8 border border-[#D4D4D8] bg-white divide-x divide-[#D4D4D8]">
+              <span className="block text-[10px] font-medium text-[#52525B] dark:text-zinc-300 mb-1">Formato π</span>
+              <div className="inline-flex w-full h-8 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => onChange({ ...figure, piMode: 'decimal' })}
                   className={`flex-1 text-[11px] font-medium transition-colors ${
                     figure.piMode !== 'exactPi'
-                      ? 'bg-[#1D3557] text-white'
-                      : 'text-[#52525B] hover:text-[#18181B]'
+                      ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                      : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                   }`}
                 >
                   Decimal
@@ -211,8 +211,8 @@ export function QuestionFigureCard({
                   onClick={() => onChange({ ...figure, piMode: 'exactPi' })}
                   className={`flex-1 text-[11px] font-medium transition-colors ${
                     figure.piMode === 'exactPi'
-                      ? 'bg-[#1D3557] text-white'
-                      : 'text-[#52525B] hover:text-[#18181B]'
+                      ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                      : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                   }`}
                 >
                   Con π
@@ -225,7 +225,7 @@ export function QuestionFigureCard({
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
         {/* Live SVG preview mirroring PDF output */}
-        <div className="md:col-span-5 bg-white border border-[#E4E4E7] p-3 flex flex-col">
+        <div className="md:col-span-5 bg-white dark:bg-[#0C0C0F] rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 flex flex-col">
           <div
             className={`w-full flex ${
               figure.align === 'center' ? 'justify-center' : 'justify-start'
@@ -237,7 +237,7 @@ export function QuestionFigureCard({
           </div>
           {figure.caption?.trim() && (
             <p
-              className={`mt-1 text-[11px] font-serif italic text-[#52525B] ${
+              className={`mt-1 text-[11px] font-serif italic text-[#52525B] dark:text-zinc-400 ${
                 figure.align === 'center' ? 'text-center' : 'text-left'
               }`}
             >
@@ -245,7 +245,7 @@ export function QuestionFigureCard({
             </p>
           )}
           {hasAnyRandom && (
-            <p className="mt-2 pt-2 border-t border-[#F0F0F2] text-[10px] text-[#71717A] text-center">
+            <p className="mt-2 pt-2 border-t border-[#F0F0F2] dark:border-zinc-800 text-[10px] text-[#71717A] dark:text-zinc-400 text-center">
               Cada versión sortea valores distintos dentro del rango (sin usar 1).
             </p>
           )}
@@ -253,9 +253,8 @@ export function QuestionFigureCard({
 
         {/* Editable properties */}
         <div className="md:col-span-7 space-y-3">
-          {/* Dimension labels & per-parameter random ranges */}
           <div>
-            <div className="text-[11px] font-medium text-[#52525B] mb-1.5">
+            <div className="text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1.5">
               Medidas o etiquetas (fijas o aleatorias por versión)
             </div>
             <div className="space-y-2">
@@ -269,32 +268,32 @@ export function QuestionFigureCard({
                 return (
                   <div
                     key={param.key}
-                    className="bg-white border border-[#E4E4E7] p-2.5 space-y-2"
+                    className="app-card p-2.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-[#18181B]">
+                      <span className="text-[11px] font-medium text-[#18181B] dark:text-white">
                         {param.label}
                         {isUnknown && (
-                          <span className="ml-1.5 text-[10px] font-normal text-[#1D3557]">
+                          <span className="ml-1.5 text-[10px] font-normal text-[#1D3557] dark:text-zinc-300">
                             (incógnita)
                           </span>
                         )}
                         {!isUnknown && !isRequired && (
-                          <span className="ml-1.5 text-[10px] font-normal text-[#71717A]">
+                          <span className="ml-1.5 text-[10px] font-normal text-[#52525B] dark:text-zinc-400">
                             (opcional)
                           </span>
                         )}
                       </span>
 
                       {!isUnknown && (
-                        <div className="inline-flex border border-[#D4D4D8] bg-[#FAFAFA] divide-x divide-[#D4D4D8]">
+                        <div className="inline-flex rounded-lg bg-zinc-50 dark:bg-[#18181D] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                           <button
                             type="button"
                             onClick={() => updateParamConfig(param.key, { mode: 'fixed' })}
                             className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
                               !isRandom
-                                ? 'bg-[#1D3557] text-white'
-                                : 'text-[#52525B] hover:text-[#18181B]'
+                                ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                                : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                             }`}
                           >
                             Fijo
@@ -311,8 +310,8 @@ export function QuestionFigureCard({
                             }
                             className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
                               isRandom
-                                ? 'bg-[#1D3557] text-white'
-                                : 'text-[#52525B] hover:text-[#18181B]'
+                                ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                                : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                             }`}
                           >
                             Aleatorio
@@ -324,7 +323,7 @@ export function QuestionFigureCard({
                     {isRandom && !isUnknown ? (
                       <div className="grid grid-cols-3 gap-2">
                         <label className="block">
-                          <span className="block text-[9px] text-[#71717A] mb-0.5">Mín.</span>
+                          <span className="block text-[9px] text-[#52525B] dark:text-zinc-400 mb-0.5">Mín.</span>
                           <input
                             type="number"
                             min={2}
@@ -343,11 +342,11 @@ export function QuestionFigureCard({
                               });
                             }}
                             aria-label={`Mínimo para ${param.label}`}
-                            className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums"
+                            className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums"
                           />
                         </label>
                         <label className="block">
-                          <span className="block text-[9px] text-[#71717A] mb-0.5">Máx.</span>
+                          <span className="block text-[9px] text-[#52525B] dark:text-zinc-400 mb-0.5">Máx.</span>
                           <input
                             type="number"
                             min={2}
@@ -366,11 +365,11 @@ export function QuestionFigureCard({
                               });
                             }}
                             aria-label={`Máximo para ${param.label}`}
-                            className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums"
+                            className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums"
                           />
                         </label>
                         <label className="block">
-                          <span className="block text-[9px] text-[#71717A] mb-0.5">Paridad</span>
+                          <span className="block text-[9px] text-[#52525B] dark:text-zinc-400 mb-0.5">Paridad</span>
                           <select
                             value={cfg?.parity ?? 'any'}
                             onChange={(e) =>
@@ -380,7 +379,7 @@ export function QuestionFigureCard({
                               })
                             }
                             aria-label={`Paridad para ${param.label}`}
-                            className="w-full h-7 bg-white border border-[#D4D4D8] px-1.5 text-[11px]"
+                            className="w-full h-7 app-input px-1.5 text-[11px]"
                           >
                             <option value="any">Todos</option>
                             <option value="even">Pares</option>
@@ -400,7 +399,7 @@ export function QuestionFigureCard({
                           })
                         }
                         placeholder={isUnknown ? '?' : param.placeholder}
-                        className="w-full h-8 bg-white border border-[#D4D4D8] px-2.5 text-xs font-serif"
+                        className="w-full h-8 app-input px-2.5 text-xs font-serif"
                       />
                     )}
                   </div>
@@ -411,7 +410,7 @@ export function QuestionFigureCard({
 
           {/* Caption */}
           <label className="block">
-            <span className="block text-[11px] font-medium text-[#52525B] mb-1">
+            <span className="block text-[11px] font-medium text-[#52525B] dark:text-zinc-300 mb-1">
               Pie de figura (opcional)
             </span>
             <input
@@ -419,15 +418,15 @@ export function QuestionFigureCard({
               value={figure.caption ?? ''}
               onChange={(e) => onChange({ ...figure, caption: e.target.value })}
               placeholder="Ej. Figura 1. Calcula el volumen del sólido."
-              className="w-full h-8 bg-white border border-[#D4D4D8] px-2.5 text-xs"
+              className="w-full h-8 app-input px-2.5 text-xs"
             />
           </label>
 
           {/* Size & alignment */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
-              <span className="block text-[10px] text-[#71717A] mb-1">Tamaño en PDF</span>
-              <div className="inline-flex w-full border border-[#D4D4D8] bg-white divide-x divide-[#D4D4D8]">
+              <span className="block text-[10px] text-[#52525B] dark:text-zinc-400 mb-1">Tamaño en PDF</span>
+              <div className="inline-flex w-full rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                 {(
                   [
                     ['sm', 'Pequeño'],
@@ -441,8 +440,8 @@ export function QuestionFigureCard({
                     onClick={() => onChange({ ...figure, size: sz })}
                     className={`flex-1 py-1.5 text-[11px] font-medium transition-colors ${
                       figure.size === sz
-                        ? 'bg-[#1D3557] text-white'
-                        : 'text-[#52525B] hover:text-[#18181B]'
+                        ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                        : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                     }`}
                   >
                     {label}
@@ -452,8 +451,8 @@ export function QuestionFigureCard({
             </div>
 
             <div>
-              <span className="block text-[10px] text-[#71717A] mb-1">Alineación</span>
-              <div className="inline-flex w-full border border-[#D4D4D8] bg-white divide-x divide-[#D4D4D8]">
+              <span className="block text-[10px] text-[#52525B] dark:text-zinc-400 mb-1">Alineación</span>
+              <div className="inline-flex w-full rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                 {(
                   [
                     ['left', 'Izquierda'],
@@ -466,8 +465,8 @@ export function QuestionFigureCard({
                     onClick={() => onChange({ ...figure, align: al })}
                     className={`flex-1 py-1.5 text-[11px] font-medium transition-colors ${
                       figure.align === al
-                        ? 'bg-[#1D3557] text-white'
-                        : 'text-[#52525B] hover:text-[#18181B]'
+                        ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                        : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                     }`}
                   >
                     {label}
@@ -478,12 +477,13 @@ export function QuestionFigureCard({
           </div>
 
           {/* Toggles */}
-          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-[#52525B]">
+          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-[#52525B] dark:text-zinc-300">
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
                 checked={figure.showLabels !== false}
                 onChange={(e) => onChange({ ...figure, showLabels: e.target.checked })}
+                className="accent-[#1D3557] dark:accent-zinc-300"
               />
               <span>Mostrar etiquetas</span>
             </label>

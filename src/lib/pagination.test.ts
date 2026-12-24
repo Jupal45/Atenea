@@ -99,3 +99,42 @@ test('graph with operation uses side-by-side layout and max height during pagina
   const hBoth = estimateQuestionHeightMm(qGraphAndExpr, true, 175.9);
   assert.equal(hBoth, hGraphOnly);
 });
+
+test('wrapped multi-line text options reserve extra height compared to single-line options', () => {
+  const shortQ = makeDummyQ(1, {
+    options: [
+      { letter: 'A', label: 'Verdadero', isCorrect: true },
+      { letter: 'B', label: 'Falso', isCorrect: false },
+      { letter: 'C', label: 'Parcial', isCorrect: false },
+      { letter: 'D', label: 'Ninguna', isCorrect: false },
+    ],
+  });
+  const longQ = makeDummyQ(2, {
+    options: [
+      {
+        letter: 'A',
+        label: 'La separación de poderes entre legislativo, ejecutivo y judicial para evitar abusos',
+        isCorrect: true,
+      },
+      {
+        letter: 'B',
+        label: 'La concentración del poder administrativo en una sola cámara hereditaria central',
+        isCorrect: false,
+      },
+      {
+        letter: 'C',
+        label: 'La abolición de las constituciones escritas en favor de edictos reales anuales',
+        isCorrect: false,
+      },
+      {
+        letter: 'D',
+        label: 'La supresión de los tribunales locales bajo mandato directo militar permanente',
+        isCorrect: false,
+      },
+    ],
+  });
+  const hShort = estimateQuestionHeightMm(shortQ, true, 175.9);
+  const hLong = estimateQuestionHeightMm(longQ, true, 175.9);
+  assert.ok(hLong > hShort + 10, `Expected long wrapped options height (${hLong}) > short (${hShort}) + 10`);
+});
+

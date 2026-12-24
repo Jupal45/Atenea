@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Grid2X2, Link2, Plus, RefreshCw, Trash2, TrendingUp } from 'lucide-react';
 import type {
   FigureAlign,
@@ -12,13 +12,16 @@ import {
   approximateDefiniteIntegral,
   approximateDerivative,
   evaluateGraphExpression,
+  extractVerticalLineExpr,
   findCurveIntersections,
   isValidGraphExpression,
 } from '../lib/graphEngine';
 import {
+  canConvertGraphToSystem,
   deriveGraphSyncFromExpression,
   describeExpressionGraphLink,
   getAvailableSlotLabels,
+  graphToSystemExpression,
   isGraphLinkedToSlots,
   isValidLinkedGraphExpression,
   resolveQuestionGraph,
@@ -32,6 +35,7 @@ interface QuestionGraphCardProps {
   sampleSlotLabelMap?: Record<string, number>;
   onRegenerateSample?: () => void;
   onChange: (next: QuestionGraph) => void;
+  onApplyExpression?: (nextExpr: MathNode[], nextGraph?: QuestionGraph) => void;
   onOpenGallery: () => void;
   onRemove: () => void;
 }
@@ -52,9 +56,11 @@ export function QuestionGraphCard({
   sampleSlotLabelMap = {},
   onRegenerateSample,
   onChange,
+  onApplyExpression,
   onOpenGallery,
   onRemove,
 }: QuestionGraphCardProps) {
+  const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
   const update = (patch: Partial<QuestionGraph>) => onChange({ ...graph, ...patch });
 
   const availableLabels = useMemo(() => getAvailableSlotLabels(expression), [expression]);
@@ -62,6 +68,14 @@ export function QuestionGraphCard({
   const isLinked = useMemo(
     () => isGraphLinkedToSlots(graph, availableLabels),
     [graph, availableLabels]
+  );
+  const canCreateSystem = useMemo(
+    () => Boolean(onApplyExpression && canConvertGraphToSystem(graph, availableLabels)),
+    [onApplyExpression, graph, availableLabels]
+  );
+  const hasSystemInExpr = useMemo(
+    () => expression.some((n) => n.type === 'system'),
+    [expression]
   );
 
   // Resolve graph with the active sample draw so the teacher sees exact version parity live
@@ -73,8 +87,32 @@ export function QuestionGraphCard({
   const handleSyncWithExpression = () => {
     const synced = deriveGraphSyncFromExpression(expression, graph);
     if (synced) {
+      setSyncFeedback(null);
       onChange(synced.graph);
+    } else {
+      setSyncFeedback(
+        linkDesc?.reason ?? 'No se pudo conectar la operación actual con la gráfica.'
+      );
     }
+  };
+
+  const handleCreateSystemFromGraph = () => {
+    if (!onApplyExpression) return;
+    const nextExpr = graphToSystemExpression(graph, expression);
+    if (!nextExpr) {
+      setSyncFeedback(
+        'Usa dos ecuaciones lineales válidas en x e y (sin potencias ni funciones trigonométricas) para convertirlas en sistema 2×2.'
+      );
+      return;
+    }
+    setSyncFeedback(null);
+    const synced = deriveGraphSyncFromExpression(nextExpr, {
+      ...graph,
+      autoIntersections: true,
+      autoFitBounds: true,
+      syncWithExpression: true,
+    });
+    onApplyExpression(nextExpr, synced?.graph ?? { ...graph, syncWithExpression: true, autoIntersections: true, autoFitBounds: true });
   };
 
   const updateCurve = (idx: number, patch: Partial<GraphCurve>) => {
@@ -195,16 +233,16 @@ export function QuestionGraphCard({
   const autoBounds = Boolean(graph.autoFitBounds);
 
   return (
-    <div className="border border-[#E4E4E7] bg-[#FAFAFA] p-4 space-y-4">
+    <div className="app-panel p-4 space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E4E4E7]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="flex items-center gap-2">
-          <TrendingUp className="w-4 h-4 text-[#1D3557]" />
-          <span className="text-xs font-semibold text-[#18181B]">
+          <TrendingUp className="w-4 h-4 text-[#1D3557] dark:text-zinc-300" />
+          <span className="text-xs font-semibold text-[#18181B] dark:text-white">
             Gráfica cartesiana
           </span>
           {isLinked && (
-            <span className="text-[10px] font-medium text-[#1D3557] inline-flex items-center gap-1">
+            <span className="text-[10px] font-medium text-[#1D3557] dark:text-zinc-300 inline-flex items-center gap-1">
               <Link2 className="w-3 h-3" />
               <span>Vinculada a la operación</span>
             </span>
@@ -214,15 +252,15 @@ export function QuestionGraphCard({
           <button
             type="button"
             onClick={onOpenGallery}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#D4D4D8] text-[11px] font-medium text-[#18181B] hover:border-[#1D3557] transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors"
           >
-            <Grid2X2 className="w-3 h-3 text-[#1D3557]" />
+            <Grid2X2 className="w-3 h-3 text-[#1D3557] dark:text-zinc-300" />
             <span>Cambiar plantilla</span>
           </button>
           <button
             type="button"
             onClick={onRemove}
-            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E4E4E7] text-[11px] font-medium text-[#71717A] hover:text-[#B91C1C] hover:border-[#FECACA] transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#71717A] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400 hover:border-[#FECACA] dark:hover:border-red-500/40 transition-colors"
           >
             <Trash2 className="w-3 h-3" />
             <span>Quitar</span>
@@ -231,99 +269,139 @@ export function QuestionGraphCard({
       </div>
 
       {/* Expression & Variable Linking Panel */}
-      {linkDesc && (
-        <div className="bg-white border border-[#D4D4D8] p-3 space-y-2.5">
+      {(linkDesc || canCreateSystem) && (
+        <div className="app-card p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#18181B] flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5 text-[#1D3557]" />
-                <span>Conexión con la operación y variables</span>
+              <div className="text-[11px] font-semibold text-[#18181B] dark:text-white flex items-center gap-1.5">
+                <Link2 className="w-3.5 h-3.5 text-[#1D3557] dark:text-zinc-300" />
+                <span>Conexión con la operación y sistemas</span>
               </div>
               {availableLabels.length > 0 ? (
-                <p className="mt-0.5 text-[11px] text-[#52525B] tabular-nums">
+                <p className="mt-0.5 text-[11px] text-[#52525B] dark:text-zinc-300 tabular-nums">
                   Variables detectadas:{' '}
-                  <span className="font-mono font-medium text-[#1D3557]">
+                  <span className="font-mono font-medium text-[#1D3557] dark:text-zinc-200">
                     {availableLabels.join(', ')}
                   </span>
                   {sampleEntries.length > 0 && (
-                    <span className="text-[#71717A]">
+                    <span className="text-[#71717A] dark:text-zinc-400">
                       {' '}
                       · Ejemplo actual: {sampleEntries.join(', ')}
                     </span>
                   )}
                 </p>
               ) : (
-                <p className="mt-0.5 text-[11px] text-[#71717A]">
-                  Puedes copiar la operación directamente a la gráfica o enlazar variables si las agregas.
+                <p className="mt-0.5 text-[11px] text-[#71717A] dark:text-zinc-400">
+                  {linkDesc
+                    ? 'Sincroniza las rectas del sistema de ecuaciones o enlaza variables si las agregas.'
+                    : 'Convierte estas 2 rectas en un sistema 2×2 evaluable automáticamente.'}
                 </p>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleSyncWithExpression}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#1D3557] text-white text-[11px] font-medium hover:bg-[#142640] transition-colors whitespace-nowrap"
-            >
-              <Link2 className="w-3 h-3" />
-              <span>{linkDesc.label}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {canCreateSystem && (
+                <button
+                  type="button"
+                  onClick={handleCreateSystemFromGraph}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    !linkDesc
+                      ? 'bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-600 text-white hover:bg-[#142640] dark:hover:bg-[#323238]'
+                      : 'app-panel text-[#18181B] dark:text-white hover:border-[#1D3557] dark:hover:border-zinc-500'
+                  }`}
+                >
+                  <Link2 className="w-3 h-3" />
+                  <span>
+                    {hasSystemInExpr
+                      ? 'Actualizar sistema 2×2 desde gráfica'
+                      : 'Crear sistema 2×2 desde esta gráfica'}
+                  </span>
+                </button>
+              )}
+              {linkDesc && (
+                <button
+                  type="button"
+                  disabled={linkDesc.supported === false}
+                  onClick={handleSyncWithExpression}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1D3557] dark:bg-[#27272A] dark:border dark:border-zinc-600 text-white text-[11px] font-medium hover:bg-[#142640] dark:hover:bg-[#323238] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <Link2 className="w-3 h-3" />
+                  <span>{linkDesc.label}</span>
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pt-2 border-t border-[#F0F0F2] text-[11px] text-[#52525B]">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={Boolean(graph.syncWithExpression)}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      const synced = deriveGraphSyncFromExpression(expression, graph);
-                      if (synced) onChange(synced.graph);
-                      else update({ syncWithExpression: true });
-                    } else {
-                      update({ syncWithExpression: false });
-                    }
-                  }}
-                />
-                <span>Sincronizar con la operación</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={autoBounds}
-                  onChange={(e) => update({ autoFitBounds: e.target.checked })}
-                />
-                <span>Auto-ajustar ejes por versión</span>
-              </label>
+          {(linkDesc?.reason || syncFeedback) && (
+            <p className="text-[11px] text-[#B45309] dark:text-amber-300">
+              {syncFeedback || linkDesc?.reason}
+            </p>
+          )}
+
+          {linkDesc && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-[11px] text-[#52525B] dark:text-zinc-300">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(graph.syncWithExpression)}
+                    disabled={linkDesc.supported === false}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        const synced = deriveGraphSyncFromExpression(expression, graph);
+                        if (synced) {
+                          setSyncFeedback(null);
+                          onChange(synced.graph);
+                        } else {
+                          setSyncFeedback(linkDesc.reason ?? 'No se pudo sincronizar la operación.');
+                        }
+                      } else {
+                        update({ syncWithExpression: false });
+                      }
+                    }}
+                    className="accent-[#1D3557] dark:accent-zinc-300"
+                  />
+                  <span>Sincronizar con la operación</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={autoBounds}
+                    onChange={(e) => update({ autoFitBounds: e.target.checked })}
+                    className="accent-[#1D3557] dark:accent-zinc-300"
+                  />
+                  <span>Auto-ajustar ejes por versión</span>
+                </label>
+              </div>
+              {sampleEntries.length > 0 && onRegenerateSample && (
+                <button
+                  type="button"
+                  onClick={onRegenerateSample}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D3557] dark:text-zinc-200 hover:underline underline-offset-2 whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Probar otros valores</span>
+                </button>
+              )}
             </div>
-            {sampleEntries.length > 0 && onRegenerateSample && (
-              <button
-                type="button"
-                onClick={onRegenerateSample}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D3557] hover:underline underline-offset-2 whitespace-nowrap"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>Probar otros valores</span>
-              </button>
-            )}
-          </div>
+          )}
         </div>
       )}
 
       {/* Live Preview + Display Controls */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-        <div className="md:col-span-6 md:self-stretch bg-white border border-[#E4E4E7] p-3 flex flex-col items-center justify-center">
+        <div className="md:col-span-6 md:self-stretch bg-white dark:bg-[#0C0C0F] rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 flex flex-col items-center justify-center">
           <QuestionGraphSvg
             graph={previewGraph}
             className="w-full max-w-[300px] h-auto aspect-[4/3]"
           />
           {previewGraph.caption?.trim() && (
-            <p className="mt-1.5 text-[11px] font-serif italic text-[#52525B] text-center">
+            <p className="mt-1.5 text-[11px] font-serif italic text-[#52525B] dark:text-zinc-400 text-center">
               {previewGraph.caption.trim()}
             </p>
           )}
           {isLinked && sampleEntries.length > 0 && (
-            <p className="mt-2 text-[10px] font-mono text-[#71717A] text-center tabular-nums">
+            <p className="mt-2 text-[10px] font-mono text-[#71717A] dark:text-zinc-400 text-center tabular-nums">
               Vista previa con {sampleEntries.join(' · ')}
             </p>
           )}
@@ -333,17 +411,17 @@ export function QuestionGraphCard({
           {/* Axis bounds */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className="text-[11px] font-medium text-[#52525B]">
+              <span className="text-[11px] font-medium text-[#52525B] dark:text-zinc-300">
                 Rango y escala de los ejes
               </span>
               {autoBounds && (
-                <span className="text-[10px] text-[#1D3557] font-mono tabular-nums">
+                <span className="text-[10px] text-[#1D3557] dark:text-zinc-300 font-mono tabular-nums">
                   Auto: [{fmtNum(previewGraph.xMin)}, {fmtNum(previewGraph.xMax)}] × [{fmtNum(previewGraph.yMin)}, {fmtNum(previewGraph.yMax)}]
                 </span>
               )}
             </div>
             <div className={`grid grid-cols-3 gap-2 ${autoBounds ? 'opacity-55' : ''}`}>
-              <label className="text-[10px] text-[#71717A] space-y-0.5">
+              <label className="text-[10px] text-[#71717A] dark:text-zinc-400 space-y-0.5">
                 <span className="block">x mín</span>
                 <input
                   type="number"
@@ -354,10 +432,10 @@ export function QuestionGraphCard({
                     const next = parseNumInput(e.target.value, graph.xMin);
                     if (next < graph.xMax) update({ xMin: next });
                   }}
-                  className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B] disabled:bg-[#F4F4F5]"
+                  className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums disabled:opacity-60"
                 />
               </label>
-              <label className="text-[10px] text-[#71717A] space-y-0.5">
+              <label className="text-[10px] text-[#71717A] dark:text-zinc-400 space-y-0.5">
                 <span className="block">x máx</span>
                 <input
                   type="number"
@@ -368,10 +446,10 @@ export function QuestionGraphCard({
                     const next = parseNumInput(e.target.value, graph.xMax);
                     if (next > graph.xMin) update({ xMax: next });
                   }}
-                  className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B] disabled:bg-[#F4F4F5]"
+                  className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums disabled:opacity-60"
                 />
               </label>
-              <label className="text-[10px] text-[#71717A] space-y-0.5">
+              <label className="text-[10px] text-[#71717A] dark:text-zinc-400 space-y-0.5">
                 <span className="block">Paso x</span>
                 <input
                   type="number"
@@ -383,10 +461,10 @@ export function QuestionGraphCard({
                     const next = Math.max(0.1, parseNumInput(e.target.value, graph.xStep));
                     update({ xStep: next });
                   }}
-                  className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B] disabled:bg-[#F4F4F5]"
+                  className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums disabled:opacity-60"
                 />
               </label>
-              <label className="text-[10px] text-[#71717A] space-y-0.5">
+              <label className="text-[10px] text-[#71717A] dark:text-zinc-400 space-y-0.5">
                 <span className="block">y mín</span>
                 <input
                   type="number"
@@ -397,10 +475,10 @@ export function QuestionGraphCard({
                     const next = parseNumInput(e.target.value, graph.yMin);
                     if (next < graph.yMax) update({ yMin: next });
                   }}
-                  className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B] disabled:bg-[#F4F4F5]"
+                  className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums disabled:opacity-60"
                 />
               </label>
-              <label className="text-[10px] text-[#71717A] space-y-0.5">
+              <label className="text-[10px] text-[#71717A] dark:text-zinc-400 space-y-0.5">
                 <span className="block">y máx</span>
                 <input
                   type="number"
@@ -411,10 +489,10 @@ export function QuestionGraphCard({
                     const next = parseNumInput(e.target.value, graph.yMax);
                     if (next > graph.yMin) update({ yMax: next });
                   }}
-                  className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B] disabled:bg-[#F4F4F5]"
+                  className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums disabled:opacity-60"
                 />
               </label>
-              <label className="text-[10px] text-[#71717A] space-y-0.5">
+              <label className="text-[10px] text-[#71717A] dark:text-zinc-400 space-y-0.5">
                 <span className="block">Paso y</span>
                 <input
                   type="number"
@@ -426,17 +504,17 @@ export function QuestionGraphCard({
                     const next = Math.max(0.1, parseNumInput(e.target.value, graph.yStep));
                     update({ yStep: next });
                   }}
-                  className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B] disabled:bg-[#F4F4F5]"
+                  className="w-full h-7 app-input px-2 text-xs font-mono tabular-nums disabled:opacity-60"
                 />
               </label>
             </div>
           </div>
 
           {/* Size & Alignment */}
-          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#E4E4E7]">
+          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
             <div>
-              <span className="block text-[10px] text-[#71717A] mb-1">Tamaño en PDF</span>
-              <div className="grid grid-cols-3 border border-[#D4D4D8] bg-white">
+              <span className="block text-[10px] text-[#71717A] dark:text-zinc-400 mb-1">Tamaño en PDF</span>
+              <div className="grid grid-cols-3 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                 {(
                   [
                     ['sm', 'Chico'],
@@ -450,8 +528,8 @@ export function QuestionGraphCard({
                     onClick={() => update({ size: sz })}
                     className={`py-1 text-[10px] font-medium transition-colors ${
                       graph.size === sz
-                        ? 'bg-[#1D3557] text-white'
-                        : 'text-[#52525B] hover:text-[#18181B]'
+                        ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                        : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                     }`}
                   >
                     {label}
@@ -460,8 +538,8 @@ export function QuestionGraphCard({
               </div>
             </div>
             <div>
-              <span className="block text-[10px] text-[#71717A] mb-1">Alineación</span>
-              <div className="grid grid-cols-2 border border-[#D4D4D8] bg-white">
+              <span className="block text-[10px] text-[#71717A] dark:text-zinc-400 mb-1">Alineación</span>
+              <div className="grid grid-cols-2 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                 {(
                   [
                     ['left', 'Izquierda'],
@@ -474,8 +552,8 @@ export function QuestionGraphCard({
                     onClick={() => update({ align: al })}
                     className={`py-1 text-[10px] font-medium transition-colors ${
                       graph.align === al
-                        ? 'bg-[#1D3557] text-white'
-                        : 'text-[#52525B] hover:text-[#18181B]'
+                        ? 'bg-[#1D3557] dark:bg-[#27272A] text-white'
+                        : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-white'
                     }`}
                   >
                     {label}
@@ -486,12 +564,13 @@ export function QuestionGraphCard({
           </div>
 
           {/* Display toggles */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-[#52525B]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-[#52525B] dark:text-zinc-300">
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
                 checked={graph.showGrid !== false}
                 onChange={(e) => update({ showGrid: e.target.checked })}
+                className="accent-[#1D3557] dark:accent-zinc-300"
               />
               <span>Cuadrícula</span>
             </label>
@@ -500,6 +579,7 @@ export function QuestionGraphCard({
                 type="checkbox"
                 checked={graph.showNumbers !== false}
                 onChange={(e) => update({ showNumbers: e.target.checked })}
+                className="accent-[#1D3557] dark:accent-zinc-300"
               />
               <span>Números</span>
             </label>
@@ -508,13 +588,14 @@ export function QuestionGraphCard({
                 type="checkbox"
                 checked={graph.showLabels !== false}
                 onChange={(e) => update({ showLabels: e.target.checked })}
+                className="accent-[#1D3557] dark:accent-zinc-300"
               />
               <span>Ejes x / y</span>
             </label>
           </div>
 
           {/* Caption */}
-          <label className="block text-[10px] text-[#71717A] space-y-0.5">
+          <label className="block text-[10px] text-[#71717A] dark:text-zinc-400 space-y-0.5">
             <span>
               Pie de gráfica (opcional{availableLabels.length > 0 ? `, admite {${availableLabels[0]}}` : ''})
             </span>
@@ -527,20 +608,20 @@ export function QuestionGraphCard({
                   ? `Ej. Área de f(x) en [${availableLabels[0]}, ${availableLabels[1]}]`
                   : 'Ej. Figura 1. Gráfica de y = f(x) en el intervalo dado.'
               }
-              className="w-full h-7 bg-white border border-[#D4D4D8] px-2 text-xs text-[#18181B]"
+              className="w-full h-7 app-input px-2 text-xs"
             />
           </label>
         </div>
       </div>
 
       {/* Curves List */}
-      <div className="pt-3 border-t border-[#E4E4E7] space-y-2.5">
+      <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="text-[11px] font-semibold text-[#18181B]">
+            <span className="text-[11px] font-semibold text-[#18181B] dark:text-white">
               Ecuaciones / funciones ({graph.curves.length}/4)
             </span>
-            <span className="ml-2 text-[10px] text-[#71717A]">
+            <span className="ml-2 text-[10px] text-[#71717A] dark:text-zinc-400">
               {availableLabels.length > 0
                 ? `Puedes usar x y variables (${availableLabels.join(', ')})`
                 : 'Soporta +, -, *, /, ^, |x|, sin, cos, tan, sqrt, ln, log, exp, pi, e'}
@@ -550,7 +631,7 @@ export function QuestionGraphCard({
             <button
               type="button"
               onClick={addCurve}
-              className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[#D4D4D8] text-[11px] font-medium text-[#1D3557] hover:border-[#1D3557] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#1D3557] dark:text-zinc-200 hover:border-[#1D3557] dark:hover:border-zinc-500 transition-colors whitespace-nowrap"
             >
               <Plus className="w-3 h-3" />
               <span>Agregar curva</span>
@@ -569,10 +650,12 @@ export function QuestionGraphCard({
             return (
               <div
                 key={curve.id}
-                className="bg-white border border-[#E4E4E7] p-2 flex flex-wrap items-center gap-2"
+                className="app-card p-2 flex flex-wrap items-center gap-2"
               >
-                <span className="text-[11px] font-mono text-[#71717A] w-8 shrink-0">
-                  y =
+                <span className="text-[11px] font-mono text-[#71717A] dark:text-zinc-400 w-8 shrink-0">
+                  {extractVerticalLineExpr(curve.expression) !== null || /^[xXyY]\s*=/.test(trimmed)
+                    ? 'Ec:'
+                    : 'y ='}
                 </span>
                 <input
                   type="text"
@@ -580,8 +663,8 @@ export function QuestionGraphCard({
                   onChange={(e) => updateCurve(idx, { expression: e.target.value })}
                   placeholder={availableLabels.length > 0 ? `Ej. ${availableLabels[0]}*x^2` : 'Ej. x^2 - 4'}
                   aria-label={`Ecuación de la curva ${idx + 1}`}
-                  className={`flex-1 min-w-[130px] h-7 px-2 text-xs font-mono border bg-white ${
-                    isValid ? 'border-[#D4D4D8] text-[#18181B]' : 'border-[#DC2626] text-[#991B1B]'
+                  className={`flex-1 min-w-[130px] h-7 px-2 text-xs font-mono app-input ${
+                    isValid ? '' : '!border-[#DC2626] !text-[#991B1B] dark:!border-red-500/70 dark:!text-red-400'
                   }`}
                 />
                 <input
@@ -590,7 +673,7 @@ export function QuestionGraphCard({
                   onChange={(e) => updateCurve(idx, { label: e.target.value })}
                   placeholder="Etiqueta (opcional)"
                   aria-label={`Etiqueta de la curva ${idx + 1}`}
-                  className="w-32 h-7 px-2 text-xs border border-[#D4D4D8] bg-white text-[#18181B]"
+                  className="w-32 h-7 px-2 text-xs app-input"
                 />
                 <select
                   value={curve.style}
@@ -598,7 +681,7 @@ export function QuestionGraphCard({
                     updateCurve(idx, { style: e.target.value === 'dashed' ? 'dashed' : 'solid' })
                   }
                   aria-label={`Trazo de la curva ${idx + 1}`}
-                  className="h-7 px-1.5 text-[11px] border border-[#D4D4D8] bg-white text-[#18181B]"
+                  className="h-7 px-1.5 text-[11px] app-input"
                 >
                   <option value="solid">Sólida</option>
                   <option value="dashed">Punteada</option>
@@ -612,7 +695,7 @@ export function QuestionGraphCard({
                     });
                   }}
                   aria-label={`Color de la curva ${idx + 1}`}
-                  className="h-7 px-1.5 text-[11px] border border-[#D4D4D8] bg-white text-[#18181B]"
+                  className="h-7 px-1.5 text-[11px] app-input"
                 >
                   <option value="black">Negro</option>
                   <option value="navy">Azul</option>
@@ -623,18 +706,18 @@ export function QuestionGraphCard({
                     type="button"
                     onClick={() => removeCurve(idx)}
                     aria-label={`Eliminar curva ${idx + 1}`}
-                    className="p-1 text-[#71717A] hover:text-[#B91C1C]"
+                    className="p-1 text-[#71717A] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
                 {usesSlotSubstitution && (
-                  <span className="w-full pl-10 text-[10px] font-mono text-[#1D3557] tabular-nums">
+                  <span className="w-full pl-10 text-[10px] font-mono text-[#1D3557] dark:text-zinc-300 tabular-nums">
                     En este ejemplo: y = {resolvedExpr}
                   </span>
                 )}
                 {!isValid && (
-                  <span className="w-full pl-10 text-[10px] text-[#B91C1C]">
+                  <span className="w-full pl-10 text-[10px] text-[#B91C1C] dark:text-red-400">
                     Revisa la sintaxis de esta expresión (usa x{availableLabels.length > 0 ? ` y ${availableLabels.join(', ')}` : ' como variable'}).
                   </span>
                 )}
@@ -645,15 +728,15 @@ export function QuestionGraphCard({
       </div>
 
       {/* Calculus Overlays & Points */}
-      <div className="pt-3 border-t border-[#E4E4E7] space-y-3">
-        <div className="text-[11px] font-semibold text-[#18181B]">
+      <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+        <div className="text-[11px] font-semibold text-[#18181B] dark:text-white">
           Elementos de cálculo y puntos
         </div>
 
         {/* Shaded integral area */}
-        <div className="bg-white border border-[#E4E4E7] p-2.5 space-y-2">
+        <div className="app-card p-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-[#18181B] dark:text-white cursor-pointer">
               <input
                 type="checkbox"
                 checked={Boolean(activeShaded)}
@@ -673,17 +756,18 @@ export function QuestionGraphCard({
                     update({ shadedArea: undefined, syncWithExpression: false });
                   }
                 }}
+                className="accent-[#1D3557] dark:accent-zinc-300"
               />
               <span>Área sombreada (integral definida ∫)</span>
             </label>
             {integralPreview !== null && effectiveShaded && (
-              <span className="text-[11px] font-mono text-[#1D3557] tabular-nums">
+              <span className="text-[11px] font-mono text-[#1D3557] dark:text-zinc-300 tabular-nums">
                 ∫[{fmtNum(effectiveShaded.a)}, {fmtNum(effectiveShaded.b)}] ≈ {fmtNum(integralPreview)}
               </span>
             )}
           </div>
           {activeShaded && (
-            <div className="pl-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-[#52525B]">
+            <div className="pl-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-[#52525B] dark:text-zinc-300">
               {graph.curves.length > 1 && (
                 <label className="inline-flex items-center gap-1.5">
                   <span>Curva</span>
@@ -694,7 +778,7 @@ export function QuestionGraphCard({
                         shadedArea: { ...activeShaded, curveIndex: Number(e.target.value) },
                       })
                     }
-                    className="h-7 px-1.5 border border-[#D4D4D8] bg-white text-xs text-[#18181B]"
+                    className="h-7 px-1.5 app-input text-xs"
                   >
                     {graph.curves.map((c, idx) => (
                       <option key={c.id} value={idx}>
@@ -722,7 +806,7 @@ export function QuestionGraphCard({
                         },
                       });
                     }}
-                    className="h-7 px-1.5 border border-[#D4D4D8] bg-white text-[11px] text-[#1D3557] font-medium"
+                    className="h-7 px-1.5 app-input text-[11px] text-[#1D3557] dark:text-zinc-200 font-medium"
                   >
                     <option value="">Fijo</option>
                     {availableLabels.map((lbl) => (
@@ -733,7 +817,7 @@ export function QuestionGraphCard({
                   </select>
                 )}
                 {activeShaded.aSlot ? (
-                  <span className="ml-0.5 font-mono text-xs text-[#1D3557] tabular-nums">
+                  <span className="ml-0.5 font-mono text-xs text-[#1D3557] dark:text-zinc-300 tabular-nums">
                     {activeShaded.aSlot}
                     {activeShaded.aSlot in sampleSlotLabelMap
                       ? ` (${fmtNum(sampleSlotLabelMap[activeShaded.aSlot])})`
@@ -754,7 +838,7 @@ export function QuestionGraphCard({
                         },
                       })
                     }
-                    className="w-16 h-7 border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B]"
+                    className="w-16 h-7 app-input px-2 text-xs font-mono tabular-nums"
                   />
                 )}
               </div>
@@ -776,7 +860,7 @@ export function QuestionGraphCard({
                         },
                       });
                     }}
-                    className="h-7 px-1.5 border border-[#D4D4D8] bg-white text-[11px] text-[#1D3557] font-medium"
+                    className="h-7 px-1.5 app-input text-[11px] text-[#1D3557] dark:text-zinc-200 font-medium"
                   >
                     <option value="">Fijo</option>
                     {availableLabels.map((lbl) => (
@@ -787,7 +871,7 @@ export function QuestionGraphCard({
                   </select>
                 )}
                 {activeShaded.bSlot ? (
-                  <span className="ml-0.5 font-mono text-xs text-[#1D3557] tabular-nums">
+                  <span className="ml-0.5 font-mono text-xs text-[#1D3557] dark:text-zinc-300 tabular-nums">
                     {activeShaded.bSlot}
                     {activeShaded.bSlot in sampleSlotLabelMap
                       ? ` (${fmtNum(sampleSlotLabelMap[activeShaded.bSlot])})`
@@ -808,7 +892,7 @@ export function QuestionGraphCard({
                         },
                       })
                     }
-                    className="w-16 h-7 border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B]"
+                    className="w-16 h-7 app-input px-2 text-xs font-mono tabular-nums"
                   />
                 )}
               </div>
@@ -817,9 +901,9 @@ export function QuestionGraphCard({
         </div>
 
         {/* Tangent line */}
-        <div className="bg-white border border-[#E4E4E7] p-2.5 space-y-2">
+        <div className="app-card p-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-[#18181B] dark:text-white cursor-pointer">
               <input
                 type="checkbox"
                 checked={Boolean(activeTangent)}
@@ -835,17 +919,18 @@ export function QuestionGraphCard({
                     update({ tangentLine: undefined });
                   }
                 }}
+                className="accent-[#1D3557] dark:accent-zinc-300"
               />
               <span>Recta tangente (derivada en x₀)</span>
             </label>
             {tangentPreview && (
-              <span className="text-[11px] font-mono text-[#1D3557] tabular-nums">
+              <span className="text-[11px] font-mono text-[#1D3557] dark:text-zinc-300 tabular-nums">
                 m ≈ {fmtNum(tangentPreview.m)} · {tangentPreview.eqText}
               </span>
             )}
           </div>
           {activeTangent && (
-            <div className="pl-6 flex flex-wrap items-center gap-3 text-[11px] text-[#52525B]">
+            <div className="pl-6 flex flex-wrap items-center gap-3 text-[11px] text-[#52525B] dark:text-zinc-300">
               {graph.curves.length > 1 && (
                 <label className="inline-flex items-center gap-1.5">
                   <span>Curva</span>
@@ -856,7 +941,7 @@ export function QuestionGraphCard({
                         tangentLine: { ...activeTangent, curveIndex: Number(e.target.value) },
                       })
                     }
-                    className="h-7 px-1.5 border border-[#D4D4D8] bg-white text-xs text-[#18181B]"
+                    className="h-7 px-1.5 app-input text-xs"
                   >
                     {graph.curves.map((c, idx) => (
                       <option key={c.id} value={idx}>
@@ -881,7 +966,7 @@ export function QuestionGraphCard({
                         },
                       });
                     }}
-                    className="h-7 px-1.5 border border-[#D4D4D8] bg-white text-[11px] text-[#1D3557] font-medium"
+                    className="h-7 px-1.5 app-input text-[11px] text-[#1D3557] dark:text-zinc-200 font-medium"
                   >
                     <option value="">Fijo</option>
                     {availableLabels.map((lbl) => (
@@ -892,7 +977,7 @@ export function QuestionGraphCard({
                   </select>
                 )}
                 {activeTangent.x0Slot ? (
-                  <span className="font-mono text-xs text-[#1D3557] tabular-nums">
+                  <span className="font-mono text-xs text-[#1D3557] dark:text-zinc-300 tabular-nums">
                     {activeTangent.x0Slot}
                     {activeTangent.x0Slot in sampleSlotLabelMap
                       ? ` (${fmtNum(sampleSlotLabelMap[activeTangent.x0Slot])})`
@@ -912,7 +997,7 @@ export function QuestionGraphCard({
                         },
                       })
                     }
-                    className="w-16 h-7 border border-[#D4D4D8] px-2 text-xs font-mono tabular-nums text-[#18181B]"
+                    className="w-16 h-7 app-input px-2 text-xs font-mono tabular-nums"
                   />
                 )}
               </div>
@@ -922,17 +1007,18 @@ export function QuestionGraphCard({
 
         {/* Automatic intersections (only when 2+ curves exist) */}
         {graph.curves.length >= 2 && (
-          <div className="bg-white border border-[#E4E4E7] p-2.5 flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
+          <div className="app-card p-2.5 flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-2 text-xs text-[#18181B] dark:text-white cursor-pointer">
               <input
                 type="checkbox"
                 checked={Boolean(graph.autoIntersections)}
                 onChange={(e) => update({ autoIntersections: e.target.checked })}
+                className="accent-[#1D3557] dark:accent-zinc-300"
               />
               <span>Marcar intersecciones entre curva #1 y #2</span>
             </label>
             {graph.autoIntersections && (
-              <span className="text-[11px] font-mono text-[#1D3557] tabular-nums">
+              <span className="text-[11px] font-mono text-[#1D3557] dark:text-zinc-300 tabular-nums">
                 {intersectionsPreview.length > 0
                   ? intersectionsPreview
                       .slice(0, 4)
@@ -945,15 +1031,15 @@ export function QuestionGraphCard({
         )}
 
         {/* Custom points (solid / hollow) */}
-        <div className="bg-white border border-[#E4E4E7] p-2.5 space-y-2">
+        <div className="app-card p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-[#18181B]">
+            <span className="text-xs text-[#18181B] dark:text-white">
               Puntos destacados / huecos de discontinuidad
             </span>
             <button
               type="button"
               onClick={addPoint}
-              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#1D3557] border border-[#D4D4D8] hover:border-[#1D3557] bg-white"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-[#1D3557] dark:text-zinc-200 bg-zinc-50 dark:bg-[#18181D] border border-zinc-200 dark:border-zinc-700 hover:border-[#1D3557] dark:hover:border-zinc-500"
             >
               <Plus className="w-3 h-3" />
               <span>Agregar punto</span>
@@ -963,7 +1049,7 @@ export function QuestionGraphCard({
             <div className="space-y-1.5 pt-1">
               {graph.points.map((pt, idx) => (
                 <div key={pt.id} className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <div className="inline-flex items-center gap-1 text-[#71717A]">
+                  <div className="inline-flex items-center gap-1 text-[#71717A] dark:text-zinc-400">
                     <span>x</span>
                     {availableLabels.length > 0 && (
                       <select
@@ -972,7 +1058,7 @@ export function QuestionGraphCard({
                         onChange={(e) =>
                           updatePoint(idx, { xSlot: e.target.value || undefined })
                         }
-                        className="h-7 px-1 border border-[#D4D4D8] bg-white text-[10px] text-[#1D3557]"
+                        className="h-7 px-1 app-input text-[10px] text-[#1D3557] dark:text-zinc-200"
                       >
                         <option value="">Fijo</option>
                         {availableLabels.map((lbl) => (
@@ -983,7 +1069,7 @@ export function QuestionGraphCard({
                       </select>
                     )}
                     {pt.xSlot ? (
-                      <span className="font-mono text-xs text-[#1D3557] px-1">
+                      <span className="font-mono text-xs text-[#1D3557] dark:text-zinc-300 px-1">
                         {pt.xSlot in sampleSlotLabelMap
                           ? `${pt.xSlot}(${fmtNum(sampleSlotLabelMap[pt.xSlot])})`
                           : pt.xSlot}
@@ -994,12 +1080,12 @@ export function QuestionGraphCard({
                         step="0.5"
                         value={pt.x}
                         onChange={(e) => updatePoint(idx, { x: parseNumInput(e.target.value, pt.x) })}
-                        className="w-14 h-7 border border-[#D4D4D8] px-1.5 text-xs font-mono tabular-nums text-[#18181B]"
+                        className="w-14 h-7 app-input px-1.5 text-xs font-mono tabular-nums"
                       />
                     )}
                   </div>
 
-                  <div className="inline-flex items-center gap-1 text-[#71717A]">
+                  <div className="inline-flex items-center gap-1 text-[#71717A] dark:text-zinc-400">
                     <span>y</span>
                     {availableLabels.length > 0 && (
                       <select
@@ -1008,7 +1094,7 @@ export function QuestionGraphCard({
                         onChange={(e) =>
                           updatePoint(idx, { ySlot: e.target.value || undefined })
                         }
-                        className="h-7 px-1 border border-[#D4D4D8] bg-white text-[10px] text-[#1D3557]"
+                        className="h-7 px-1 app-input text-[10px] text-[#1D3557] dark:text-zinc-200"
                       >
                         <option value="">Auto</option>
                         {availableLabels.map((lbl) => (
@@ -1019,7 +1105,7 @@ export function QuestionGraphCard({
                       </select>
                     )}
                     {pt.ySlot ? (
-                      <span className="font-mono text-xs text-[#1D3557] px-1">
+                      <span className="font-mono text-xs text-[#1D3557] dark:text-zinc-300 px-1">
                         {pt.ySlot in sampleSlotLabelMap
                           ? `${pt.ySlot}(${fmtNum(sampleSlotLabelMap[pt.ySlot])})`
                           : pt.ySlot}
@@ -1036,7 +1122,7 @@ export function QuestionGraphCard({
                             y: raw === '' ? undefined : parseNumInput(raw, 0),
                           });
                         }}
-                        className="w-14 h-7 border border-[#D4D4D8] px-1.5 text-xs font-mono tabular-nums text-[#18181B]"
+                        className="w-14 h-7 app-input px-1.5 text-xs font-mono tabular-nums"
                       />
                     )}
                   </div>
@@ -1046,13 +1132,14 @@ export function QuestionGraphCard({
                     value={pt.label ?? ''}
                     onChange={(e) => updatePoint(idx, { label: e.target.value })}
                     placeholder="Etiqueta (ej. P)"
-                    className="w-24 h-7 border border-[#D4D4D8] px-2 text-xs text-[#18181B]"
+                    className="w-24 h-7 app-input px-2 text-xs"
                   />
-                  <label className="inline-flex items-center gap-1 text-[#52525B] cursor-pointer">
+                  <label className="inline-flex items-center gap-1 text-[#52525B] dark:text-zinc-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={Boolean(pt.hollow)}
                       onChange={(e) => updatePoint(idx, { hollow: e.target.checked })}
+                      className="accent-[#1D3557] dark:accent-zinc-300"
                     />
                     <span>Hueco</span>
                   </label>
@@ -1060,7 +1147,7 @@ export function QuestionGraphCard({
                     type="button"
                     onClick={() => removePoint(idx)}
                     aria-label={`Eliminar punto ${idx + 1}`}
-                    className="p-1 text-[#71717A] hover:text-[#B91C1C]"
+                    className="p-1 text-[#71717A] dark:text-zinc-400 hover:text-[#B91C1C] dark:hover:text-red-400"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

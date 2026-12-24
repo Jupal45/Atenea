@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  computeDiscreetSealGeometry,
   createDefaultPdfDesign,
   deriveSealColorFromCode,
   getPdfPageStructure,
@@ -140,4 +141,20 @@ test('PDF_COLOR_PRESETS and mathFontToPdfFamily map valid values', () => {
   assert.equal(mathFontToPdfFamily('serif'), 'times');
   assert.equal(mathFontToPdfFamily('sans'), 'helvetica');
   assert.equal(mathFontToPdfFamily('mono'), 'courier');
+});
+
+test('computeDiscreetSealGeometry produces a discreet upper-middle right-edge arc strictly smaller than a half circle', () => {
+  const pageW = 215.9;
+  const pageH = 279.4;
+  const geom = computeDiscreetSealGeometry(pageW, pageH);
+
+  assert.ok(geom.arcDeg > 90 && geom.arcDeg < 180, `Expected arcDeg < 180, got ${geom.arcDeg}`);
+  assert.ok(geom.inwardDepthMm > 0 && geom.inwardDepthMm < geom.r, 'Seal must protrude less than full radius');
+  assert.ok(
+    geom.cy >= pageH * 0.25 && geom.cy <= pageH * 0.5,
+    `Seal must sit higher in upper-middle right margin, got cy=${geom.cy}`
+  );
+  assert.equal(geom.p0.x, pageW);
+  assert.equal(geom.p2.x, pageW);
+  assert.ok(geom.p1.x < pageW && geom.p1.x > pageW - geom.r);
 });

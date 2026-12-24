@@ -1,4 +1,4 @@
-import type { CoverConfig, Exam, Question } from '../types/exam';
+import type { CoverConfig, Exam, ExamSubjectMode, Question } from '../types/exam';
 import {
   createDefaultCoverTypography,
   mergeCoverTypography,
@@ -41,20 +41,43 @@ export function createBlankCover(): CoverConfig {
       { id: 'date', label: 'Fecha', enabled: false },
       { id: 'signature', label: 'Firma', enabled: false },
     ],
-    showVersionCode: true,
+    showVersionCode: false,
     answerSheetInstructions:
       'Marca únicamente una opción por reactivo rellenando el círculo por completo. Si te equivocas, borra cuidadosamente sin maltratar la hoja.',
   };
 }
 
-export function createBlankQuestion(): Question {
+export interface CreateExamOptions {
+  subjectMode?: ExamSubjectMode;
+  subjectName?: string;
+}
+
+export function normalizeSubjectMode(raw: unknown): ExamSubjectMode {
+  return raw === 'math' || raw === 'other' || raw === 'mixed' ? raw : 'mixed';
+}
+
+export function getExamSubjectLabel(
+  exam: Pick<Exam, 'subjectMode' | 'subjectName'>
+): string {
+  const mode = normalizeSubjectMode(exam.subjectMode);
+  const custom = exam.subjectName?.trim();
+  if (mode === 'math') return 'Solo Matemáticas';
+  if (mode === 'other') return custom || 'Materia específica';
+  return custom && custom !== 'Multidisciplinario' ? `Mixto · ${custom}` : 'Mixto';
+}
+
+export function createBlankQuestion(
+  subjectMode: ExamSubjectMode = 'mixed',
+  subjectName?: string
+): Question {
+  const cleanSubject = subjectName?.trim();
   return {
     id: makeId('q'),
     statement: '',
     expression: [],
     points: 1,
     workSpaceLines: 2,
-    answerMode: 'auto',
+    answerMode: subjectMode === 'math' ? 'auto' : subjectMode === 'other' ? 'manual' : 'auto',
     manualOptions: [
       { letter: 'A', text: '' },
       { letter: 'B', text: '' },
@@ -64,16 +87,37 @@ export function createBlankQuestion(): Question {
     ],
     manualCorrect: 'A',
     teacherNote: '',
+    subjectTag: subjectMode === 'other' && cleanSubject ? cleanSubject : undefined,
   };
 }
 
-export function createBlankExam(): Exam {
+export function createBlankExam(options?: CreateExamOptions): Exam {
   const now = new Date().toISOString();
+  const subjectMode = normalizeSubjectMode(options?.subjectMode);
+  const customName = options?.subjectName?.trim() || '';
+  const subjectName =
+    subjectMode === 'math'
+      ? 'Matemáticas'
+      : subjectMode === 'other'
+        ? customName || 'Materia específica'
+        : customName || 'Multidisciplinario';
+
+  const cover = createBlankCover();
+  if (subjectMode === 'math') {
+    cover.title = 'Nuevo examen de Matemáticas';
+    cover.subtitle = 'Aritmética, álgebra, geometría o cálculo';
+  } else if (subjectMode === 'other') {
+    cover.title = customName ? `Nuevo examen de ${customName}` : 'Nuevo examen';
+    cover.subtitle = customName || 'Evaluación de asignatura específica';
+  }
+
   return {
     id: makeId('exam'),
     createdAt: now,
     updatedAt: now,
-    cover: createBlankCover(),
+    subjectMode,
+    subjectName,
+    cover,
     questions: [],
     exportSettings: {
       versionCount: 5,
@@ -126,6 +170,9 @@ export function normalizeQuestion(raw: unknown): Question {
     manualOptions,
     manualCorrect,
     teacherNote: typeof q.teacherNote === 'string' ? q.teacherNote : '',
+    subjectTag: typeof q.subjectTag === 'string' ? q.subjectTag : undefined,
+    contextTitle: typeof q.contextTitle === 'string' ? q.contextTitle : undefined,
+    contextText: typeof q.contextText === 'string' ? q.contextText : undefined,
     figure: normalizeQuestionFigure(q.figure) ?? undefined,
     graph: normalizeQuestionGraph(q.graph) ?? undefined,
   };
@@ -155,8 +202,19 @@ export function normalizeExam(exam: Exam): Exam {
     1,
     Math.min(50, exam.exportSettings?.examsPerFolder ?? versionCount)
   );
+  const subjectMode = normalizeSubjectMode(exam.subjectMode);
+  const subjectName =
+    typeof exam.subjectName === 'string' && exam.subjectName.trim()
+      ? exam.subjectName.trim()
+      : subjectMode === 'math'
+        ? 'Matemáticas'
+        : subjectMode === 'other'
+          ? 'Materia específica'
+          : 'Multidisciplinario';
   return {
     ...exam,
+    subjectMode,
+    subjectName,
     cover: {
       ...exam.cover,
       logos,

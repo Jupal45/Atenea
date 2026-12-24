@@ -134,6 +134,70 @@ export function resolveSealColorHex(
   return deriveSealColorFromCode(uniqueCode);
 }
 
+export interface DiscreetSealGeometry {
+  cx: number;
+  cy: number;
+  r: number;
+  dx: number;
+  dy: number;
+  inwardDepthMm: number;
+  arcDeg: number;
+  p0: { x: number; y: number };
+  c1: { x: number; y: number };
+  c2: { x: number; y: number };
+  p1: { x: number; y: number };
+  c3: { x: number; y: number };
+  c4: { x: number; y: number };
+  p2: { x: number; y: number };
+}
+
+/**
+ * Computes exact cubic Bézier points for a discreet pure-color circular-segment seal
+ * on the upper-middle right edge of the cover page. By shifting the circle center past
+ * the right margin (`dx = 6.5 mm` with `r = 14 mm`), the visible arc spans ~124.7° (< 180°,
+ * strictly less than a half circle) and protrudes only 7.5 mm inward.
+ */
+export function computeDiscreetSealGeometry(
+  pageW: number,
+  pageH: number
+): DiscreetSealGeometry {
+  const r = 14;
+  const dx = 6.5;
+  const cx = pageW + dx;
+  const cy = pageH * 0.36;
+  const dy = Math.sqrt(r * r - dx * dx);
+  const theta = Math.acos(dx / r);
+  const halfArc = theta / 2;
+  const s = r * (4 / 3) * Math.tan(halfArc / 2);
+  const sinT = dy / r;
+  const cosT = dx / r;
+
+  const p0 = { x: pageW, y: cy + dy };
+  const c1 = { x: pageW - s * sinT, y: cy + dy - s * cosT };
+  const p1 = { x: cx - r, y: cy };
+  const c2 = { x: cx - r, y: cy + s };
+  const c3 = { x: cx - r, y: cy - s };
+  const p2 = { x: pageW, y: cy - dy };
+  const c4 = { x: pageW - s * sinT, y: cy - dy + s * cosT };
+
+  return {
+    cx,
+    cy,
+    r,
+    dx,
+    dy,
+    inwardDepthMm: r - dx,
+    arcDeg: (2 * theta * 180) / Math.PI,
+    p0,
+    c1,
+    c2,
+    p1,
+    c3,
+    c4,
+    p2,
+  };
+}
+
 export function createDefaultPdfDesign(): PdfDesignConfig {
   return {
     includeCover: true,

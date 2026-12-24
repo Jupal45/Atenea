@@ -149,3 +149,33 @@ test('normalizeQuestionGraph sanitizes invalid data and getGraphBlockHeightMm sc
   assert.ok(getGraphBlockHeightMm(md) < getGraphBlockHeightMm(lg));
   assert.ok(getGraphBlockHeightMm({ ...md, caption: 'Gráfica 1' }) > getGraphBlockHeightMm(md));
 });
+
+test('vertical line equations x = c validate, intersect slanted lines, and render in scene', () => {
+  assert.equal(isValidGraphExpression('x = 3'), true);
+  assert.equal(isValidGraphExpression('x = -2.5'), true);
+  assert.equal(isValidGraphExpression('x = x + 1'), false);
+
+  const hits = findCurveIntersections('x = 3', '2*x - 1', -5, 5);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].x, 3);
+  assert.equal(hits[0].y, 5);
+
+  const scene = buildGraphScene({
+    curves: [
+      { id: 'c1', expression: 'x = 3', style: 'solid', color: 'black' },
+      { id: 'c2', expression: '2*x - 1', style: 'dashed', color: 'navy' },
+    ],
+    xMin: -2,
+    xMax: 6,
+    yMin: -2,
+    yMax: 8,
+    xStep: 1,
+    yStep: 2,
+    autoIntersections: true,
+    size: 'md',
+    align: 'center',
+  });
+  assert.ok(scene.primitives.some((p) => p.kind === 'polyline' && p.points.length === 2));
+  assert.ok(scene.primitives.some((p) => p.kind === 'circle' && p.fill === '#1D3557'));
+});
+

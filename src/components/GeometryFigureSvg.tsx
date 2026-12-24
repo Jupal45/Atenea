@@ -13,6 +13,22 @@ interface GeometryFigureSvgProps {
  * Reads the exact same `FigureScene` primitives drawn by `pdfGeometry.ts`
  * so editor previews match the exported PDF 1:1.
  */
+function adaptSvgColor(hex: string | undefined): string | undefined {
+  if (!hex) return hex;
+  switch (hex.toUpperCase()) {
+    case '#18181B':
+      return 'var(--svg-ink, #18181B)';
+    case '#52525B':
+      return 'var(--svg-muted, #52525B)';
+    case '#1D3557':
+      return 'var(--svg-navy, #1D3557)';
+    case '#FFFFFF':
+      return 'var(--svg-paper, #FFFFFF)';
+    default:
+      return hex;
+  }
+}
+
 export function GeometryFigureSvg({
   figure,
   className = '',
@@ -36,8 +52,8 @@ export function GeometryFigureSvg({
             <polygon
               key={idx}
               points={pts}
-              fill={prim.fill ?? 'none'}
-              stroke={prim.stroke ?? 'none'}
+              fill={adaptSvgColor(prim.fill) ?? 'none'}
+              stroke={adaptSvgColor(prim.stroke) ?? 'none'}
               strokeWidth={prim.strokeWidth ?? 1.2}
               strokeDasharray={prim.dashed ? '2.4 2.0' : undefined}
               strokeLinejoin="round"
@@ -54,7 +70,7 @@ export function GeometryFigureSvg({
               y1={prim.y1}
               x2={prim.x2}
               y2={prim.y2}
-              stroke={prim.stroke ?? '#18181B'}
+              stroke={adaptSvgColor(prim.stroke) ?? 'var(--svg-ink, #18181B)'}
               strokeWidth={prim.strokeWidth ?? 1}
               strokeDasharray={prim.dashed ? '2.4 2.0' : undefined}
               strokeLinecap="round"
@@ -69,8 +85,8 @@ export function GeometryFigureSvg({
               cx={prim.cx}
               cy={prim.cy}
               r={prim.r}
-              fill={prim.fill ?? 'none'}
-              stroke={prim.stroke ?? 'none'}
+              fill={adaptSvgColor(prim.fill) ?? 'none'}
+              stroke={adaptSvgColor(prim.stroke) ?? 'none'}
               strokeWidth={prim.strokeWidth ?? 1.2}
               strokeDasharray={prim.dashed ? '2.4 2.0' : undefined}
             />
@@ -89,8 +105,8 @@ export function GeometryFigureSvg({
             <path
               key={idx}
               d={dParts.join(' ')}
-              fill={prim.fill ?? 'none'}
-              stroke={prim.stroke ?? 'none'}
+              fill={adaptSvgColor(prim.fill) ?? 'none'}
+              stroke={adaptSvgColor(prim.stroke) ?? 'none'}
               strokeWidth={prim.strokeWidth ?? 1.2}
               strokeDasharray={prim.dashed ? '2.4 2.0' : undefined}
               strokeLinecap="round"
@@ -107,7 +123,7 @@ export function GeometryFigureSvg({
             x={prim.x}
             y={prim.y}
             textAnchor={textAnchor}
-            fill={prim.color ?? '#18181B'}
+            fill={adaptSvgColor(prim.color) ?? 'var(--svg-ink, #18181B)'}
             fontSize={prim.fontSize ?? 6.2}
             fontStyle={prim.italic ? 'italic' : 'normal'}
             fontFamily="EB Garamond, Georgia, Times New Roman, serif"

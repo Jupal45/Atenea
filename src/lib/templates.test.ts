@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createBlankCover, createBlankExam, createBlankQuestion, normalizeExam, normalizeQuestion } from './storage';
 import { APP_VERSION } from './appVersion';
 import { createFractionNode } from './mathAst';
-import { generateExamVersions } from './mathEngine';
+import { generateExamVersions, generateSingleQuestion } from './mathEngine';
 import {
   applyCoverTemplateToExam,
   BUILT_IN_TEMPLATES,
@@ -19,11 +19,20 @@ test('all built-in exam templates generate valid versions with no random value e
   const examPresets = BUILT_IN_TEMPLATES.filter((t) => t.kind === 'exam');
   const coverPresets = BUILT_IN_TEMPLATES.filter((t) => t.kind === 'cover');
 
-  assert.ok(examPresets.length >= 6, `Expected at least 6 exam presets, got ${examPresets.length}`);
-  assert.ok(coverPresets.length >= 6, `Expected at least 6 cover presets, got ${coverPresets.length}`);
+  assert.ok(examPresets.length >= 10, `Expected at least 10 exam presets, got ${examPresets.length}`);
+  assert.ok(coverPresets.length >= 8, `Expected at least 8 cover presets, got ${coverPresets.length}`);
   assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_swiss'), 'Missing builtin_cover_swiss');
   assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_geometry'), 'Missing builtin_cover_geometry');
   assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_technical'), 'Missing builtin_cover_technical');
+  assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_diploma'), 'Missing builtin_cover_diploma');
+  assert.ok(coverPresets.some((t) => t.id === 'builtin_cover_magazine'), 'Missing builtin_cover_magazine');
+  assert.ok(examPresets.some((t) => t.id === 'builtin_exam_multidisciplinary'), 'Missing builtin_exam_multidisciplinary');
+  assert.ok(examPresets.some((t) => t.id === 'builtin_exam_reading_humanities'), 'Missing builtin_exam_reading_humanities');
+  assert.ok(examPresets.some((t) => t.id === 'builtin_exam_natural_sciences'), 'Missing builtin_exam_natural_sciences');
+  const historyTpl = examPresets.find((t) => t.id === 'builtin_exam_history_geography');
+  assert.ok(historyTpl, 'Missing builtin_exam_history_geography');
+  assert.equal(historyTpl.subjectMode, 'other');
+  assert.equal(historyTpl.subjectName, 'Historia y Geografía');
 
   const geoTpl = examPresets.find((t) => t.id === 'builtin_exam_geometry');
   assert.ok(geoTpl, 'Missing builtin_exam_geometry');
@@ -205,4 +214,60 @@ test('normalizeQuestion repairs legacy partial questions and APP_VERSION uses se
   assert.equal(repaired.manualOptions.length, 5);
   assert.equal(repaired.teacherNote, '');
   assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
+  assert.equal(APP_VERSION, '1.10.0');
+});
+
+test('createBlankCover hides version code on cover by default and manual V/F questions omit unused options while keeping reading context', () => {
+  const blankCover = createBlankCover();
+  assert.equal(blankCover.showVersionCode, false);
+
+  const q = createBlankQuestion();
+  q.statement = 'La fotosíntesis oxigénica libera oxígeno molecular a partir del agua.';
+  q.subjectTag = 'Biología';
+  q.contextTitle = 'Lectura 1: Metabolismo celular';
+  q.contextText = 'Durante la fase luminosa de la fotosíntesis ocurre la fotólisis del agua.';
+  q.answerMode = 'manual';
+  q.manualCorrect = 'A';
+  q.manualOptions = [
+    { letter: 'A', text: 'Verdadero' },
+    { letter: 'B', text: 'Falso' },
+    { letter: 'C', text: '' },
+    { letter: 'D', text: '' },
+    { letter: 'E', text: '' },
+  ];
+
+  const generated = generateSingleQuestion(q, 1, 4, () => 0.42);
+  assert.equal(generated.evaluationStatus, 'manual');
+  assert.deepEqual(
+    generated.options.map((o) => o.letter),
+    ['A', 'B']
+  );
+  assert.equal(generated.options[0].label, 'Verdadero');
+  assert.equal(generated.options[1].label, 'Falso');
+  assert.equal(generated.correctLetter, 'A');
+  assert.equal(generated.subjectTag, 'Biología');
+  assert.equal(generated.contextTitle, 'Lectura 1: Metabolismo celular');
+  assert.equal(
+    generated.contextText,
+    'Durante la fase luminosa de la fotosíntesis ocurre la fotólisis del agua.'
+  );
+});
+
+test('exclusive math and exclusive other-subject exam & question builders configure tailored defaults', () => {
+  const mathExam = createBlankExam({ subjectMode: 'math' });
+  assert.equal(mathExam.subjectMode, 'math');
+  assert.equal(mathExam.subjectName, 'Matemáticas');
+  assert.equal(mathExam.cover.title, 'Nuevo examen de Matemáticas');
+
+  const bioExam = createBlankExam({ subjectMode: 'other', subjectName: 'Biología' });
+  assert.equal(bioExam.subjectMode, 'other');
+  assert.equal(bioExam.subjectName, 'Biología');
+  assert.equal(bioExam.cover.title, 'Nuevo examen de Biología');
+
+  const mathQ = createBlankQuestion('math', 'Matemáticas');
+  assert.equal(mathQ.answerMode, 'auto');
+
+  const bioQ = createBlankQuestion('other', 'Biología');
+  assert.equal(bioQ.answerMode, 'manual');
+  assert.equal(bioQ.subjectTag, 'Biología');
 });

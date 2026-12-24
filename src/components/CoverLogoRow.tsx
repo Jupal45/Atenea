@@ -105,6 +105,7 @@ export function CoverLogoRow({
   const left = logos.filter((l) => l.align === 'left');
   const center = logos.filter((l) => l.align === 'center');
   const right = logos.filter((l) => l.align === 'right');
+  if (left.length === 0 && center.length === 0 && right.length === 0) return null;
 
   const activeGroups =
     (left.length > 0 ? 1 : 0) +

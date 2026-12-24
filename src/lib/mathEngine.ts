@@ -1550,6 +1550,16 @@ export function generateSingleQuestion(
     return resolveQuestionGraph(question.graph, labelMap, expr);
   };
 
+  const sharedMeta = {
+    subjectTag: question.subjectTag?.trim() ? question.subjectTag.trim() : undefined,
+    contextTitle: question.contextTitle?.trim() ? question.contextTitle.trim() : undefined,
+    contextText: question.contextText?.trim() ? question.contextText.trim() : undefined,
+    teacherNote: question.teacherNote,
+    sectionTitle: question.sectionTitle,
+    stopAfter: question.stopAfter,
+    stopMessage: question.stopMessage,
+  };
+
   // Open-ended question mode (only allowed when neither expression nor figure can be evaluated)
   if (question.answerMode === 'open') {
     return {
@@ -1567,16 +1577,28 @@ export function generateSingleQuestion(
       correctLabel: question.teacherNote.trim() || 'Respuesta abierta',
       evaluationStatus: 'open',
       constraintWarning: warning,
-      teacherNote: question.teacherNote,
-      sectionTitle: question.sectionTitle,
-      stopAfter: question.stopAfter,
-      stopMessage: question.stopMessage,
+      ...sharedMeta,
     };
   }
 
-  // Manual option mode (riddles, custom equations, x & y systems, etc.)
+  // Manual option mode (creator-evaluated text questions, V/F, riddles, humanities, etc.)
   if (question.answerMode === 'manual') {
-    const options: GeneratedOption[] = letters.map((letter) => {
+    const filledMask = letters.map((letter) => {
+      const found = question.manualOptions.find((o) => o.letter === letter);
+      return Boolean(found?.text.trim());
+    });
+    // Determine contiguous non-empty prefix from A so 2-option (Verdadero/Falso)
+    // or 3-option questions don't emit empty "Opción C / Opción D" fillers.
+    let contiguousFilled = 0;
+    for (let i = 0; i < filledMask.length; i += 1) {
+      if (filledMask[i]) contiguousFilled += 1;
+      else break;
+    }
+    const hasLaterFilled = filledMask.slice(contiguousFilled).some(Boolean);
+    const activeLetters =
+      contiguousFilled >= 2 && !hasLaterFilled ? letters.slice(0, contiguousFilled) : letters;
+
+    const options: GeneratedOption[] = activeLetters.map((letter) => {
       const found = question.manualOptions.find((o) => o.letter === letter);
       const label = found?.text.trim() ? found.text.trim() : `Opción ${letter}`;
       return { letter, label, isCorrect: letter === question.manualCorrect };
@@ -1597,10 +1619,7 @@ export function generateSingleQuestion(
       correctLabel: correctOpt.label,
       evaluationStatus: 'manual',
       constraintWarning: warning,
-      teacherNote: question.teacherNote,
-      sectionTitle: question.sectionTitle,
-      stopAfter: question.stopAfter,
-      stopMessage: question.stopMessage,
+      ...sharedMeta,
     };
   }
 
@@ -1667,10 +1686,7 @@ export function generateSingleQuestion(
         correctLabel: figEval.correctLabel,
         evaluationStatus: 'exact',
         constraintWarning: warning,
-        teacherNote: question.teacherNote,
-        sectionTitle: question.sectionTitle,
-        stopAfter: question.stopAfter,
-        stopMessage: question.stopMessage,
+        ...sharedMeta,
       };
     }
   }
@@ -1701,10 +1717,7 @@ export function generateSingleQuestion(
       correctLabel: correctOpt.label,
       evaluationStatus: 'uncomputed',
       constraintWarning: warning,
-      teacherNote: question.teacherNote,
-      sectionTitle: question.sectionTitle,
-      stopAfter: question.stopAfter,
-      stopMessage: question.stopMessage,
+      ...sharedMeta,
     };
   }
 
@@ -1742,10 +1755,7 @@ export function generateSingleQuestion(
     correctLabel,
     evaluationStatus: 'exact',
     constraintWarning: warning,
-    teacherNote: question.teacherNote,
-    sectionTitle: question.sectionTitle,
-    stopAfter: question.stopAfter,
-    stopMessage: question.stopMessage,
+    ...sharedMeta,
   };
 }
 
