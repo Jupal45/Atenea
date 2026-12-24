@@ -1177,10 +1177,18 @@ export function PdfDesignEditor({
                     />
                     <VisibilityToggle
                       id="bs-vis-idbox"
-                      label="Recuadro de código ID"
+                      label="Código ID"
                       hint="Solo muestra el ID, nunca la versión."
                       checked={bubbleSheet.showIdBox}
                       onChange={(showIdBox) => updateBubbleSheet({ showIdBox })}
+                    />
+                    <VisibilityToggle
+                      id="bs-vis-idborder"
+                      label="Borde del código ID"
+                      hint="Muestra u oculta el recuadro alrededor del ID."
+                      disabled={!bubbleSheet.showIdBox}
+                      checked={bubbleSheet.showIdBoxBorder}
+                      onChange={(showIdBoxBorder) => updateBubbleSheet({ showIdBoxBorder })}
                     />
                     <VisibilityToggle
                       id="bs-vis-example"

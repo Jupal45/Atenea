@@ -382,6 +382,7 @@ export interface BubbleSheetDesignConfig {
   // Visibility toggles
   showSubtitle: boolean;
   showIdBox: boolean;
+  showIdBoxBorder: boolean;
   showStudentBox: boolean;
   showStudentName: boolean;
   showStudentMatricula: boolean;

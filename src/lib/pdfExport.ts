@@ -1215,12 +1215,19 @@ function drawBubbleSheetPage(
     );
   }
 
-  // Pure ID box (no exam version code)
+  // Pure ID code block (no exam version code; borderless by default)
   if (bs.showIdBox) {
-    doc.setFillColor(idBoxBgRgb[0], idBoxBgRgb[1], idBoxBgRgb[2]);
-    doc.setDrawColor(idBoxBorderRgb[0], idBoxBorderRgb[1], idBoxBorderRgb[2]);
-    doc.setLineWidth(0.35);
-    doc.rect(pageW - margin - 32, 18, 32, 17.5, 'FD');
+    const hasCustomBg = bs.idBoxBgColor.toUpperCase() !== '#FFFFFF';
+    if (bs.showIdBoxBorder || hasCustomBg) {
+      doc.setFillColor(idBoxBgRgb[0], idBoxBgRgb[1], idBoxBgRgb[2]);
+      if (bs.showIdBoxBorder) {
+        doc.setDrawColor(idBoxBorderRgb[0], idBoxBorderRgb[1], idBoxBorderRgb[2]);
+        doc.setLineWidth(0.35);
+        doc.rect(pageW - margin - 32, 18, 32, 17.5, 'FD');
+      } else {
+        doc.rect(pageW - margin - 32, 18, 32, 17.5, 'F');
+      }
+    }
 
     doc.setFont(bodyPdfFont, 'normal');
     doc.setFontSize(6.5);

@@ -217,6 +217,7 @@ export function createDefaultBubbleSheetDesign(): BubbleSheetDesignConfig {
 
     showSubtitle: true,
     showIdBox: true,
+    showIdBoxBorder: false,
     showStudentBox: true,
     showStudentName: true,
     showStudentMatricula: true,
@@ -285,6 +286,7 @@ export function normalizeBubbleSheetDesign(
 
     showSubtitle: raw.showSubtitle ?? base.showSubtitle,
     showIdBox: raw.showIdBox ?? base.showIdBox,
+    showIdBoxBorder: raw.showIdBoxBorder ?? base.showIdBoxBorder,
     showStudentBox: raw.showStudentBox ?? base.showStudentBox,
     showStudentName: raw.showStudentName ?? base.showStudentName,
     showStudentMatricula: raw.showStudentMatricula ?? base.showStudentMatricula,

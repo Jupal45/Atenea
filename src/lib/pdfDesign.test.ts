@@ -168,6 +168,7 @@ test('createDefaultBubbleSheetDesign and normalizeBubbleSheetDesign validate and
   assert.equal(d.bubbleShape, 'circle');
   assert.equal(d.columnsMode, 'auto');
   assert.equal(d.showIdBox, true);
+  assert.equal(d.showIdBoxBorder, false);
   assert.equal(d.showStudentDate, false);
   assert.equal(d.showStudentSignature, true);
 
