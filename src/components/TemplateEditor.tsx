@@ -246,6 +246,13 @@ export function TemplateEditor({
                 updatedAt: new Date().toISOString(),
               })
             }
+            onChangeAnswerSheetInstructions={(answerSheetInstructions) =>
+              onUpdate({
+                ...template,
+                cover: { ...template.cover, answerSheetInstructions },
+                updatedAt: new Date().toISOString(),
+              })
+            }
           />
         )}
       </main>

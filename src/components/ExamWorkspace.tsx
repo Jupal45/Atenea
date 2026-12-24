@@ -191,6 +191,11 @@ export function ExamWorkspace({
                   exportSettings: { ...exam.exportSettings, ...patch },
                 })
               }
+              onChangeAnswerSheetInstructions={(answerSheetInstructions) =>
+                patchExam({
+                  cover: { ...exam.cover, answerSheetInstructions },
+                })
+              }
             />
           )}
 

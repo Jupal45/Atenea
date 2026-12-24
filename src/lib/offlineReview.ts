@@ -5,9 +5,14 @@ import type {
   ServerReviewResponse,
 } from '../types/exam';
 import { OPTION_LETTERS } from '../types/exam';
-import { computeBubbleCentersMm, computeBubbleSheetGridHeaderYMm } from './bubbleLayout';
+import {
+  computeBubbleCentersMm,
+  computeBubbleSheetGridHeaderYMm,
+  computeBubbleSheetStudentBoxHeightMm,
+} from './bubbleLayout';
 import { generateExamVersions } from './mathEngine';
 import { readBubbleSheetImage } from './offlineOmr';
+import { normalizeBubbleSheetDesign } from './pdfDesign';
 import { measureBubbleSheetInstructionLines } from './pdfExport';
 import { extractPdfTextPages, renderPdfPageToDataUrl } from './pdfRenderer';
 import {
@@ -156,12 +161,26 @@ export async function runOfflineReview({
   const pageW = isA4 ? 210 : 215.9;
   const pageH = isA4 ? 297 : 279.4;
 
+  const bs = normalizeBubbleSheetDesign(exam.pdfDesign?.bubbleSheet);
+  const studentBoxH = computeBubbleSheetStudentBoxHeightMm(bs, false);
   const instrLines = measureBubbleSheetInstructionLines(
     exam.cover.answerSheetInstructions,
-    exam.exportSettings.paperSize
+    exam.exportSettings.paperSize,
+    bs
   );
-  const headerTopY = computeBubbleSheetGridHeaderYMm(instrLines);
-  const { centers } = computeBubbleCentersMm(pageW, pageH, totalQuestions, optionCount, headerTopY);
+  const headerTopY = computeBubbleSheetGridHeaderYMm(instrLines, {
+    studentBoxHeightMm: studentBoxH,
+    showExampleRow: bs.showExampleRow,
+    showInstructions: bs.showInstructions,
+    instructionsSizePt: bs.instructionsSizePt,
+    showHeaderDivider: bs.showHeaderDivider,
+  });
+  const { centers } = computeBubbleCentersMm(pageW, pageH, totalQuestions, optionCount, headerTopY, {
+    columnsMode: bs.columnsMode,
+    bubbleScale: bs.bubbleScale,
+    rowHeightMaxMm: bs.rowHeightMaxMm,
+    showGridHeader: bs.showGridHeader,
+  });
 
   const openSet = matchedVersion
     ? new Set(

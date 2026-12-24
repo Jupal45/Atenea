@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { computeBubbleSheetLayout } from './bubbleLayout';
+import {
+  computeBubbleSheetGridHeaderYMm,
+  computeBubbleSheetLayout,
+  computeBubbleSheetStudentBoxHeightMm,
+  getBubbleSheetStudentFields,
+} from './bubbleLayout';
 
 test('adaptive bubble-sheet layout always fits all questions on ONE Letter/A4 page', () => {
   const innerW = 179.9; // Letter width - 2 * 18mm margin
@@ -38,4 +43,54 @@ test('more questions shrink bubbles monotonically while keeping comfortable read
   assert.ok(small.bubbleR >= medium.bubbleR);
   assert.ok(medium.bubbleR >= large.bubbleR);
   assert.ok(small.bubbleR >= 2.5);
+});
+
+test('custom bubble sheet layout options honor forced columns, bubble scale, student fields, and header offset', () => {
+  const innerW = 179.9;
+  const availH = 165;
+  const threeCols = computeBubbleSheetLayout(30, 4, innerW, availH, {
+    columnsMode: 3,
+    rowHeightMaxMm: 8,
+  });
+  assert.equal(threeCols.cols, 3);
+  assert.equal(threeCols.rowsPerCol, 10);
+  assert.ok(threeCols.rowH <= 8.01);
+
+  const full = computeBubbleSheetLayout(20, 4, innerW, availH, { bubbleScale: 1 });
+  const compact = computeBubbleSheetLayout(20, 4, innerW, availH, { bubbleScale: 0.7 });
+  assert.ok(compact.bubbleR < full.bubbleR);
+
+  assert.equal(getBubbleSheetStudentFields({ showStudentBox: false }).length, 0);
+  assert.equal(computeBubbleSheetStudentBoxHeightMm({ showStudentBox: false }), 0);
+  assert.equal(
+    computeBubbleSheetStudentBoxHeightMm({
+      showStudentBox: true,
+      showStudentName: true,
+      showStudentMatricula: true,
+      showStudentGroup: false,
+      showStudentDate: false,
+      showStudentSignature: false,
+    }),
+    12
+  );
+  assert.equal(
+    computeBubbleSheetStudentBoxHeightMm({
+      showStudentBox: true,
+      showStudentName: true,
+      showStudentMatricula: true,
+      showStudentGroup: true,
+      showStudentDate: true,
+      showStudentSignature: true,
+    }),
+    28
+  );
+  assert.equal(computeBubbleSheetStudentBoxHeightMm({}, true), 20);
+
+  const defaultY = computeBubbleSheetGridHeaderYMm(2);
+  const compactY = computeBubbleSheetGridHeaderYMm(0, {
+    studentBoxHeightMm: 0,
+    showExampleRow: false,
+    showInstructions: false,
+  });
+  assert.ok(compactY < defaultY);
 });

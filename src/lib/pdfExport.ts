@@ -16,6 +16,8 @@ import {
   BUBBLE_SHEET_HEADER_H_MM,
   computeBubbleSheetGridHeaderYMm,
   computeBubbleSheetLayout,
+  computeBubbleSheetStudentBoxHeightMm,
+  getBubbleSheetStudentFields,
 } from './bubbleLayout';
 import {
   computeLogoBoxMm,
@@ -33,6 +35,7 @@ import {
   getPdfPageStructure,
   hexToRgb,
   mathFontToPdfFamily,
+  normalizeBubbleSheetDesign,
   normalizePdfDesign,
   resolveSealColorHex,
 } from './pdfDesign';
@@ -1136,143 +1139,248 @@ function drawBubbleSheetPage(
   pageNumber = 2
 ) {
   const design = normalizePdfDesign(exam.pdfDesign);
+  const bs = normalizeBubbleSheetDesign(design.bubbleSheet);
   const accentRgb = hexToRgb(design.accentColor, [29, 53, 87]);
+  const titleRgb = hexToRgb(bs.titleColor, [24, 24, 27]);
+  const textRgb = hexToRgb(bs.textColor, [24, 24, 27]);
+  const secondaryRgb = hexToRgb(bs.secondaryTextColor, [82, 82, 91]);
+  const borderRgb = hexToRgb(bs.borderColor, [212, 212, 216]);
+  const dividerRgb = hexToRgb(bs.dividerColor, [24, 24, 27]);
+  const headerBgRgb = hexToRgb(bs.headerBgColor, [244, 244, 245]);
+  const zebraBgRgb = hexToRgb(bs.zebraBgColor, [250, 250, 250]);
+  const bubbleStrokeRgb = hexToRgb(bs.bubbleStrokeColor, [63, 63, 70]);
+  const bubbleLetterRgb = hexToRgb(bs.bubbleLetterColor, [161, 161, 170]);
+  const filledBubbleRgb = hexToRgb(bs.filledBubbleColor, [24, 24, 27]);
+  const idBoxBgRgb = hexToRgb(bs.idBoxBgColor, [255, 255, 255]);
+  const idBoxBorderRgb = hexToRgb(bs.idBoxBorderColor, [24, 24, 27]);
+  const bodyPdfFont = pdfFontFor(bs.bodyFont);
+  const instrPdfFont = pdfFontFor(bs.instructionsFont);
+
   const margin = BUBBLE_SHEET_CONTENT_MARGIN_MM;
   const innerW = pageW - margin * 2;
   const optionCount = exam.exportSettings.optionCount;
   const letters = OPTION_LETTERS.slice(0, optionCount);
 
   // OMR Corner alignment fiducials
-  const fm = BUBBLE_SHEET_FIDUCIAL_MARGIN_MM;
-  const fid = BUBBLE_SHEET_FIDUCIAL_SIZE_MM;
-  doc.setFillColor(24, 24, 27);
-  doc.rect(fm, fm, fid, fid, 'F');
-  doc.rect(pageW - fm - fid, fm, fid, fid, 'F');
-  doc.rect(fm, pageH - fm - fid, fid, fid, 'F');
-  doc.rect(pageW - fm - fid, pageH - fm - fid, fid, fid, 'F');
+  if (bs.showFiducials) {
+    const fm = BUBBLE_SHEET_FIDUCIAL_MARGIN_MM;
+    const fid = BUBBLE_SHEET_FIDUCIAL_SIZE_MM;
+    doc.setFillColor(24, 24, 27);
+    doc.rect(fm, fm, fid, fid, 'F');
+    doc.rect(pageW - fm - fid, fm, fid, fid, 'F');
+    doc.rect(fm, pageH - fm - fid, fid, fid, 'F');
+    doc.rect(pageW - fm - fid, pageH - fm - fid, fid, fid, 'F');
+  }
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.setTextColor(24, 24, 27);
-  doc.text(filledKey ? 'Hoja de respuestas — CLAVE' : 'Hoja de respuestas', margin, 26);
+  // Title & subtitle (with optional pure-ID box on top right — never exam version)
+  const headingW = bs.showIdBox ? Math.max(60, innerW - 36) : innerW;
+  const headingAlign = bs.headerAlignment === 'center' ? 'center' : 'left';
+  const headingX =
+    bs.headerAlignment === 'center' && bs.showIdBox ? margin + (innerW - headingW) / 2 - 2 : margin;
+  const sheetTitle = filledKey
+    ? bs.keyTitle.trim() || 'Hoja de respuestas — CLAVE'
+    : bs.title.trim() || 'Hoja de respuestas';
+  const sheetSubtitle =
+    bs.subtitle.trim() || exam.cover.title.trim() || 'Evaluación académica';
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(82, 82, 91);
-  doc.text(exam.cover.title.trim() || 'Evaluación académica', margin, 32.5, {
-    maxWidth: innerW - 36,
-  });
+  drawInlineBaselineText(
+    doc,
+    sheetTitle,
+    bs.titleFont,
+    bs.titleSizePt,
+    headingAlign,
+    'bold',
+    false,
+    titleRgb,
+    headingX,
+    headingW,
+    26,
+    1.18
+  );
 
-  doc.setDrawColor(24, 24, 27);
-  doc.setLineWidth(0.35);
-  doc.rect(pageW - margin - 32, 18, 32, 17.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(113, 113, 122);
-  doc.text(filledKey ? 'CLAVE CORRECTA' : 'VERSIÓN', pageW - margin - 16, 22, { align: 'center' });
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.setTextColor(24, 24, 27);
-  doc.text(version.versionCode, pageW - margin - 16, 28, { align: 'center' });
-  doc.setFont('courier', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(82, 82, 91);
-  doc.text(`ID: ${version.uniqueCode}`, pageW - margin - 16, 33.2, { align: 'center' });
+  if (bs.showSubtitle && sheetSubtitle) {
+    drawInlineBaselineText(
+      doc,
+      sheetSubtitle,
+      bs.bodyFont,
+      bs.subtitleSizePt,
+      headingAlign,
+      'normal',
+      false,
+      secondaryRgb,
+      headingX,
+      headingW,
+      32.5,
+      1.2
+    );
+  }
+
+  // Pure ID box (no exam version code)
+  if (bs.showIdBox) {
+    doc.setFillColor(idBoxBgRgb[0], idBoxBgRgb[1], idBoxBgRgb[2]);
+    doc.setDrawColor(idBoxBorderRgb[0], idBoxBorderRgb[1], idBoxBorderRgb[2]);
+    doc.setLineWidth(0.35);
+    doc.rect(pageW - margin - 32, 18, 32, 17.5, 'FD');
+
+    doc.setFont(bodyPdfFont, 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+    doc.text(
+      filledKey ? 'CLAVE · ID' : (bs.idBoxLabel.trim() || 'CÓDIGO ID').toUpperCase(),
+      pageW - margin - 16,
+      23,
+      { align: 'center' }
+    );
+
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(textRgb[0], textRgb[1], textRgb[2]);
+    doc.text(version.uniqueCode, pageW - margin - 16, 30.8, { align: 'center' });
+  }
 
   let y = 42;
-  doc.setDrawColor(filledKey ? accentRgb[0] : 212, filledKey ? accentRgb[1] : 212, filledKey ? accentRgb[2] : 216);
-  doc.setLineWidth(0.3);
-  doc.rect(margin, y, innerW, 20);
+  const studentFields = getBubbleSheetStudentFields(bs);
+  const studentBoxH = computeBubbleSheetStudentBoxHeightMm(bs, filledKey);
+
   if (filledKey) {
-    doc.setFont('helvetica', 'bold');
+    doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.setLineWidth(0.3);
+    doc.rect(margin, y, innerW, studentBoxH);
+    doc.setFont(bodyPdfFont, 'bold');
     doc.setFontSize(9);
     doc.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.text('CLAVE DE REFERENCIA PARA REVISIÓN AUTOMÁTICA', margin + 4, y + 8);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(bodyPdfFont, 'normal');
     doc.setFontSize(8);
-    doc.setTextColor(82, 82, 91);
+    doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
     doc.text(
-      `Versión ${version.versionCode}  ·  ID: ${version.uniqueCode}  ·  Los alveolos rellenados corresponden a las respuestas correctas.`,
+      `ID: ${version.uniqueCode}  ·  Los alveolos rellenados corresponden a las respuestas correctas.`,
       margin + 4,
       y + 14.5,
       { maxWidth: innerW - 8 }
     );
-  } else {
-    doc.setFont('helvetica', 'normal');
+    y += studentBoxH + 8;
+  } else if (studentBoxH > 0) {
+    doc.setDrawColor(borderRgb[0], borderRgb[1], borderRgb[2]);
+    doc.setLineWidth(0.3);
+    doc.rect(margin, y, innerW, studentBoxH);
+    doc.setFont(bodyPdfFont, 'normal');
     doc.setFontSize(8.5);
-    doc.setTextColor(82, 82, 91);
-    doc.text('Nombre:', margin + 4, y + 7.5);
-    doc.line(margin + 20, y + 8, pageW - margin - 52, y + 8);
-    doc.text('Matrícula:', pageW - margin - 48, y + 7.5);
-    doc.line(pageW - margin - 32, y + 8, pageW - margin - 4, y + 8);
-    doc.text('Grupo:', margin + 4, y + 15.5);
-    doc.line(margin + 17, y + 16, margin + 56, y + 16);
-    doc.text('Firma:', margin + 62, y + 15.5);
-    doc.line(margin + 74, y + 16, pageW - margin - 4, y + 16);
+    doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+
+    const splitX = margin + innerW * 0.62;
+    studentFields.forEach((field, idx) => {
+      const rowIdx = Math.floor(idx / 2);
+      const isLeft = idx % 2 === 0;
+      const isSoloLast = isLeft && idx === studentFields.length - 1;
+      const baseY = y + 7.5 + rowIdx * 8;
+      const startX = isLeft ? margin + 4 : splitX + 2;
+      const endX = isSoloLast || !isLeft ? pageW - margin - 4 : splitX - 2;
+      const labelW = doc.getTextWidth(field.label) + 2;
+      doc.text(field.label, startX, baseY);
+      doc.setDrawColor(borderRgb[0], borderRgb[1], borderRgb[2]);
+      doc.line(startX + labelW, baseY + 0.5, endX, baseY + 0.5);
+    });
+    y += studentBoxH + 8;
   }
-  y += 28;
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(24, 24, 27);
-  doc.text('Cómo rellenar los alveolos:', margin, y);
+  const drawBubbleMark = (
+    bx: number,
+    by: number,
+    radius: number,
+    style: 'F' | 'S' | 'FD'
+  ) => {
+    if (bs.bubbleShape === 'square') {
+      doc.rect(bx - radius, by - radius, radius * 2, radius * 2, style);
+    } else if (bs.bubbleShape === 'rounded') {
+      const rr = Math.max(0.4, radius * 0.48);
+      doc.roundedRect(bx - radius, by - radius, radius * 2, radius * 2, rr, rr, style);
+    } else {
+      doc.circle(bx, by, radius, style);
+    }
+  };
 
-  const sampleY = y - 1;
-  doc.setDrawColor(24, 24, 27);
-  doc.setLineWidth(0.3);
-  doc.setFillColor(24, 24, 27);
-  doc.circle(margin + 46, sampleY, 2.3, 'F');
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(82, 82, 91);
-  doc.text('Correcto', margin + 50.5, y);
+  if (bs.showExampleRow) {
+    doc.setFont(bodyPdfFont, 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(textRgb[0], textRgb[1], textRgb[2]);
+    doc.text('Cómo rellenar los alveolos:', margin, y);
 
-  doc.circle(margin + 70, sampleY, 2.3, 'S');
-  doc.line(margin + 68.5, sampleY - 1.5, margin + 71.5, sampleY + 1.5);
-  doc.line(margin + 71.5, sampleY - 1.5, margin + 68.5, sampleY + 1.5);
-  doc.text('Incorrecto', margin + 74.5, y);
+    const sampleY = y - 1;
+    doc.setDrawColor(bubbleStrokeRgb[0], bubbleStrokeRgb[1], bubbleStrokeRgb[2]);
+    doc.setLineWidth(bs.bubbleStrokeWidthMm);
+    doc.setFillColor(filledBubbleRgb[0], filledBubbleRgb[1], filledBubbleRgb[2]);
+    drawBubbleMark(margin + 46, sampleY, 2.3, 'F');
+    doc.setFont(bodyPdfFont, 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+    doc.text('Correcto', margin + 50.5, y);
 
-  doc.circle(margin + 96, sampleY, 2.3, 'S');
-  doc.setFillColor(161, 161, 170);
-  doc.circle(margin + 96, sampleY, 0.9, 'F');
-  doc.text('Incompleto', margin + 100.5, y);
+    drawBubbleMark(margin + 70, sampleY, 2.3, 'S');
+    doc.line(margin + 68.5, sampleY - 1.5, margin + 71.5, sampleY + 1.5);
+    doc.line(margin + 71.5, sampleY - 1.5, margin + 68.5, sampleY + 1.5);
+    doc.text('Incorrecto', margin + 74.5, y);
 
-  y += 7;
+    drawBubbleMark(margin + 96, sampleY, 2.3, 'S');
+    doc.setFillColor(bubbleLetterRgb[0], bubbleLetterRgb[1], bubbleLetterRgb[2]);
+    drawBubbleMark(margin + 96, sampleY, 0.9, 'F');
+    doc.text('Incompleto', margin + 100.5, y);
+
+    y += 7;
+  }
+
   let instructionLineCount = 0;
-  if (exam.cover.answerSheetInstructions.trim()) {
-    doc.setFont('times', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(82, 82, 91);
+  if (bs.showInstructions && exam.cover.answerSheetInstructions.trim()) {
+    doc.setFont(instrPdfFont, 'normal');
+    doc.setFontSize(bs.instructionsSizePt);
+    doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
     const instrLines = doc.splitTextToSize(exam.cover.answerSheetInstructions.trim(), innerW);
     instructionLineCount = instrLines.length;
     doc.text(instrLines, margin, y);
   }
-  const gridRuleY = computeBubbleSheetGridHeaderYMm(instructionLineCount) - 9;
 
-  doc.setDrawColor(24, 24, 27);
-  doc.setLineWidth(0.35);
-  doc.line(margin, gridRuleY, pageW - margin, gridRuleY);
-  y = gridRuleY + 9;
+  const headerTopY = computeBubbleSheetGridHeaderYMm(instructionLineCount, {
+    studentBoxHeightMm: studentBoxH,
+    showExampleRow: bs.showExampleRow,
+    showInstructions: bs.showInstructions,
+    instructionsSizePt: bs.instructionsSizePt,
+    showHeaderDivider: bs.showHeaderDivider,
+  });
+  const gridRuleY = headerTopY - 9;
+
+  if (bs.showHeaderDivider) {
+    doc.setDrawColor(dividerRgb[0], dividerRgb[1], dividerRgb[2]);
+    doc.setLineWidth(0.35);
+    doc.line(margin, gridRuleY, pageW - margin, gridRuleY);
+  }
+  y = headerTopY;
 
   const totalQ = version.questions.length;
-  const headerH = BUBBLE_SHEET_HEADER_H_MM;
+  const headerH = bs.showGridHeader ? BUBBLE_SHEET_HEADER_H_MM : 0;
   const availH = Math.max(40, pageH - y - 24 - headerH);
-  const layout = computeBubbleSheetLayout(totalQ, optionCount, innerW, availH);
+  const layout = computeBubbleSheetLayout(totalQ, optionCount, innerW, availH, {
+    columnsMode: bs.columnsMode,
+    bubbleScale: bs.bubbleScale,
+    rowHeightMaxMm: bs.rowHeightMaxMm,
+    showGridHeader: bs.showGridHeader,
+  });
 
-  for (let c = 0; c < layout.cols; c += 1) {
-    const startIdx = c * layout.rowsPerCol;
-    if (startIdx >= totalQ && c > 0) continue;
-    const cx = margin + c * (layout.colW + layout.colGapMm);
-    doc.setFillColor(244, 244, 245);
-    doc.rect(cx, y - 4, layout.colW, headerH, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(Math.min(7.5, Math.max(5.5, layout.numFontPt * 0.85)));
-    doc.setTextColor(82, 82, 91);
-    doc.text('#', cx + 2.5, y + 0.5);
-    letters.forEach((letter, li) => {
-      const bx = cx + layout.numOffset + li * layout.spacing;
-      doc.text(letter, bx, y + 0.5, { align: 'center' });
-    });
+  if (bs.showGridHeader) {
+    for (let c = 0; c < layout.cols; c += 1) {
+      const startIdx = c * layout.rowsPerCol;
+      if (startIdx >= totalQ && c > 0) continue;
+      const cx = margin + c * (layout.colW + layout.colGapMm);
+      doc.setFillColor(headerBgRgb[0], headerBgRgb[1], headerBgRgb[2]);
+      doc.rect(cx, y - 4, layout.colW, headerH, 'F');
+      doc.setFont(bodyPdfFont, 'bold');
+      doc.setFontSize(Math.min(7.5, Math.max(5.5, layout.numFontPt * 0.85)));
+      doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+      doc.text('#', cx + 2.5, y + 0.5);
+      letters.forEach((letter, li) => {
+        const bx = cx + layout.numOffset + li * layout.spacing;
+        doc.text(letter, bx, y + 0.5, { align: 'center' });
+      });
+    }
   }
   y += headerH + layout.rowH * 0.52 - 3.2;
 
@@ -1282,14 +1390,20 @@ function drawBubbleSheetPage(
     const cx = margin + c * (layout.colW + layout.colGapMm);
     const ry = y + r * layout.rowH;
 
-    if (r % 2 === 1) {
-      doc.setFillColor(250, 250, 250);
+    if (bs.showZebraStripes && r % 2 === 1) {
+      doc.setFillColor(zebraBgRgb[0], zebraBgRgb[1], zebraBgRgb[2]);
       doc.rect(cx, ry - layout.rowH * 0.5, layout.colW, layout.rowH, 'F');
+    }
+
+    if (bs.showRowDividers) {
+      doc.setDrawColor(borderRgb[0], borderRgb[1], borderRgb[2]);
+      doc.setLineWidth(0.15);
+      doc.line(cx, ry + layout.rowH * 0.5, cx + layout.colW, ry + layout.rowH * 0.5);
     }
 
     doc.setFont('courier', 'bold');
     doc.setFontSize(layout.numFontPt);
-    doc.setTextColor(24, 24, 27);
+    doc.setTextColor(textRgb[0], textRgb[1], textRgb[2]);
     doc.text(String(i + 1).padStart(2, '0'), cx + 2.2, ry + layout.numFontPt * 0.12);
 
     const qItem = version.questions[i];
@@ -1297,9 +1411,9 @@ function drawBubbleSheetPage(
       const startX = cx + layout.numOffset - layout.bubbleR;
       const endX = cx + layout.numOffset + (optionCount - 1) * layout.spacing + layout.bubbleR;
       const midX = (startX + endX) / 2;
-      doc.setFont('times', 'italic');
+      doc.setFont(instrPdfFont, 'italic');
       doc.setFontSize(Math.min(8.5, Math.max(5.5, layout.numFontPt * 0.9)));
-      doc.setTextColor(113, 113, 122);
+      doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
       doc.text('Abierta', midX, ry + layout.numFontPt * 0.1, { align: 'center' });
     } else {
       const rowOptCount =
@@ -1310,41 +1424,52 @@ function drawBubbleSheetPage(
         const bx = cx + layout.numOffset + li * layout.spacing;
         const isCorrectFilled = filledKey && qItem?.correctLetter === letter;
         if (isCorrectFilled) {
-          doc.setFillColor(24, 24, 27);
-          doc.setDrawColor(24, 24, 27);
-          doc.setLineWidth(Math.min(0.3, Math.max(0.18, layout.bubbleR * 0.11)));
-          doc.circle(bx, ry, layout.bubbleR, 'FD');
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(layout.letterFontPt);
-          doc.setTextColor(255, 255, 255);
-          doc.text(letter, bx, ry + layout.letterFontPt * 0.125, { align: 'center' });
+          doc.setFillColor(filledBubbleRgb[0], filledBubbleRgb[1], filledBubbleRgb[2]);
+          doc.setDrawColor(filledBubbleRgb[0], filledBubbleRgb[1], filledBubbleRgb[2]);
+          doc.setLineWidth(bs.bubbleStrokeWidthMm);
+          drawBubbleMark(bx, ry, layout.bubbleR, 'FD');
+          if (bs.showBubbleLetters) {
+            doc.setFont(bodyPdfFont, 'bold');
+            doc.setFontSize(layout.letterFontPt);
+            doc.setTextColor(255, 255, 255);
+            doc.text(letter, bx, ry + layout.letterFontPt * 0.125, { align: 'center' });
+          }
         } else {
-          doc.setDrawColor(63, 63, 70);
-          doc.setLineWidth(Math.min(0.3, Math.max(0.18, layout.bubbleR * 0.11)));
-          doc.circle(bx, ry, layout.bubbleR, 'S');
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(layout.letterFontPt);
-          doc.setTextColor(161, 161, 170);
-          doc.text(letter, bx, ry + layout.letterFontPt * 0.125, { align: 'center' });
+          doc.setDrawColor(bubbleStrokeRgb[0], bubbleStrokeRgb[1], bubbleStrokeRgb[2]);
+          doc.setLineWidth(bs.bubbleStrokeWidthMm);
+          drawBubbleMark(bx, ry, layout.bubbleR, 'S');
+          if (bs.showBubbleLetters) {
+            doc.setFont(bodyPdfFont, 'normal');
+            doc.setFontSize(layout.letterFontPt);
+            doc.setTextColor(bubbleLetterRgb[0], bubbleLetterRgb[1], bubbleLetterRgb[2]);
+            doc.text(letter, bx, ry + layout.letterFontPt * 0.125, { align: 'center' });
+          }
         }
       });
     }
   }
 
-  doc.setFont('courier', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(113, 113, 122);
-  doc.text(
-    filledKey
-      ? `ID: ${version.uniqueCode} · Versión ${version.versionCode} · Clave de referencia`
-      : `ID: ${version.uniqueCode} · Versión ${version.versionCode} · Hoja de respuestas`,
-    margin,
-    pageH - 12
-  );
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(161, 161, 170);
-  doc.text(filledKey ? 'Clave' : `Página ${pageNumber}`, pageW - margin, pageH - 12, { align: 'right' });
+  if (bs.showFooter) {
+    const label = filledKey
+      ? 'Clave de referencia'
+      : bs.footerLabel.trim() || 'Hoja de respuestas';
+    const footerText = bs.showIdBox
+      ? `ID: ${version.uniqueCode} · ${label}`
+      : label;
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
+    doc.text(footerText, margin, pageH - 12);
+
+    if (bs.showPageNumber) {
+      doc.setFont(bodyPdfFont, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(bubbleLetterRgb[0], bubbleLetterRgb[1], bubbleLetterRgb[2]);
+      doc.text(filledKey ? 'Clave' : `Página ${pageNumber}`, pageW - margin, pageH - 12, {
+        align: 'right',
+      });
+    }
+  }
 }
 
 function drawQuestionsPages(
@@ -2001,16 +2126,19 @@ function buildSingleExamDoc(
  */
 export function measureBubbleSheetInstructionLines(
   answerSheetInstructions: string,
-  paperSize: 'letter' | 'a4'
+  paperSize: 'letter' | 'a4',
+  bubbleSheetDesign?: Partial<NonNullable<PdfDesignConfig['bubbleSheet']>>
 ): number {
+  const bs = normalizeBubbleSheetDesign(bubbleSheetDesign);
+  if (!bs.showInstructions) return 0;
   const trimmed = answerSheetInstructions.trim();
   if (!trimmed) return 0;
   const format = paperSize === 'a4' ? 'a4' : 'letter';
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format });
   const pageW = doc.internal.pageSize.getWidth();
   const innerW = pageW - BUBBLE_SHEET_CONTENT_MARGIN_MM * 2;
-  doc.setFont('times', 'normal');
-  doc.setFontSize(9.5);
+  doc.setFont(pdfFontFor(bs.instructionsFont), 'normal');
+  doc.setFontSize(bs.instructionsSizePt);
   const lines = doc.splitTextToSize(trimmed, innerW);
   return lines.length;
 }

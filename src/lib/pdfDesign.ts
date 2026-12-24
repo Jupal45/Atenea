@@ -1,4 +1,13 @@
-import type { CoverTextFont, PdfDesignConfig, PdfMathFont, PdfSealColorMode } from '../types/exam';
+import type {
+  BubbleSheetColumnsMode,
+  BubbleSheetDesignConfig,
+  BubbleSheetHeaderAlign,
+  BubbleSheetShape,
+  CoverTextFont,
+  PdfDesignConfig,
+  PdfMathFont,
+  PdfSealColorMode,
+} from '../types/exam';
 import { COVER_FONT_OPTIONS } from './coverStyle';
 
 export interface PdfColorPreset {
@@ -198,6 +207,142 @@ export function computeDiscreetSealGeometry(
   };
 }
 
+export function createDefaultBubbleSheetDesign(): BubbleSheetDesignConfig {
+  return {
+    title: 'Hoja de respuestas',
+    keyTitle: 'Hoja de respuestas — CLAVE',
+    subtitle: '',
+    idBoxLabel: 'CÓDIGO ID',
+    footerLabel: 'Hoja de respuestas',
+
+    showSubtitle: true,
+    showIdBox: true,
+    showStudentBox: true,
+    showStudentName: true,
+    showStudentMatricula: true,
+    showStudentGroup: true,
+    showStudentDate: false,
+    showStudentSignature: true,
+    showExampleRow: true,
+    showInstructions: true,
+    showHeaderDivider: true,
+    showGridHeader: true,
+    showZebraStripes: true,
+    showRowDividers: false,
+    showBubbleLetters: true,
+    showFiducials: true,
+    showFooter: true,
+    showPageNumber: true,
+
+    titleColor: '#18181B',
+    textColor: '#18181B',
+    secondaryTextColor: '#52525B',
+    borderColor: '#D4D4D8',
+    dividerColor: '#18181B',
+    headerBgColor: '#F4F4F5',
+    zebraBgColor: '#FAFAFA',
+    bubbleStrokeColor: '#3F3F46',
+    bubbleLetterColor: '#A1A1AA',
+    filledBubbleColor: '#18181B',
+    idBoxBgColor: '#FFFFFF',
+    idBoxBorderColor: '#18181B',
+
+    titleFont: 'sans',
+    bodyFont: 'sans',
+    instructionsFont: 'serif',
+    titleSizePt: 15,
+    subtitleSizePt: 9.5,
+    instructionsSizePt: 9.5,
+
+    columnsMode: 'auto',
+    bubbleScale: 1,
+    bubbleStrokeWidthMm: 0.25,
+    rowHeightMaxMm: 10.2,
+    bubbleShape: 'circle',
+    headerAlignment: 'left',
+  };
+}
+
+export function normalizeBubbleSheetDesign(
+  raw?: Partial<BubbleSheetDesignConfig> | null
+): BubbleSheetDesignConfig {
+  const base = createDefaultBubbleSheetDesign();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const validFonts = new Set<CoverTextFont>(COVER_FONT_OPTIONS.map((f) => f.id));
+  const validShapes = new Set<BubbleSheetShape>(['circle', 'rounded', 'square']);
+  const validHeaderAligns = new Set<BubbleSheetHeaderAlign>(['left', 'center']);
+  const validCols = new Set<BubbleSheetColumnsMode>(['auto', 1, 2, 3, 4, 5]);
+  const safeText = (val: unknown, fallback: string, maxLen = 80) =>
+    typeof val === 'string' ? val.slice(0, maxLen) : fallback;
+
+  return {
+    title: safeText(raw.title, base.title, 60),
+    keyTitle: safeText(raw.keyTitle, base.keyTitle, 60),
+    subtitle: safeText(raw.subtitle, base.subtitle, 100),
+    idBoxLabel: safeText(raw.idBoxLabel, base.idBoxLabel, 24),
+    footerLabel: safeText(raw.footerLabel, base.footerLabel, 60),
+
+    showSubtitle: raw.showSubtitle ?? base.showSubtitle,
+    showIdBox: raw.showIdBox ?? base.showIdBox,
+    showStudentBox: raw.showStudentBox ?? base.showStudentBox,
+    showStudentName: raw.showStudentName ?? base.showStudentName,
+    showStudentMatricula: raw.showStudentMatricula ?? base.showStudentMatricula,
+    showStudentGroup: raw.showStudentGroup ?? base.showStudentGroup,
+    showStudentDate: raw.showStudentDate ?? base.showStudentDate,
+    showStudentSignature: raw.showStudentSignature ?? base.showStudentSignature,
+    showExampleRow: raw.showExampleRow ?? base.showExampleRow,
+    showInstructions: raw.showInstructions ?? base.showInstructions,
+    showHeaderDivider: raw.showHeaderDivider ?? base.showHeaderDivider,
+    showGridHeader: raw.showGridHeader ?? base.showGridHeader,
+    showZebraStripes: raw.showZebraStripes ?? base.showZebraStripes,
+    showRowDividers: raw.showRowDividers ?? base.showRowDividers,
+    showBubbleLetters: raw.showBubbleLetters ?? base.showBubbleLetters,
+    showFiducials: raw.showFiducials ?? base.showFiducials,
+    showFooter: raw.showFooter ?? base.showFooter,
+    showPageNumber: raw.showPageNumber ?? base.showPageNumber,
+
+    titleColor: normalizeHexColor(raw.titleColor, base.titleColor),
+    textColor: normalizeHexColor(raw.textColor, base.textColor),
+    secondaryTextColor: normalizeHexColor(raw.secondaryTextColor, base.secondaryTextColor),
+    borderColor: normalizeHexColor(raw.borderColor, base.borderColor),
+    dividerColor: normalizeHexColor(raw.dividerColor, base.dividerColor),
+    headerBgColor: normalizeHexColor(raw.headerBgColor, base.headerBgColor),
+    zebraBgColor: normalizeHexColor(raw.zebraBgColor, base.zebraBgColor),
+    bubbleStrokeColor: normalizeHexColor(raw.bubbleStrokeColor, base.bubbleStrokeColor),
+    bubbleLetterColor: normalizeHexColor(raw.bubbleLetterColor, base.bubbleLetterColor),
+    filledBubbleColor: normalizeHexColor(raw.filledBubbleColor, base.filledBubbleColor),
+    idBoxBgColor: normalizeHexColor(raw.idBoxBgColor, base.idBoxBgColor),
+    idBoxBorderColor: normalizeHexColor(raw.idBoxBorderColor, base.idBoxBorderColor),
+
+    titleFont: validFonts.has(raw.titleFont as CoverTextFont)
+      ? (raw.titleFont as CoverTextFont)
+      : base.titleFont,
+    bodyFont: validFonts.has(raw.bodyFont as CoverTextFont)
+      ? (raw.bodyFont as CoverTextFont)
+      : base.bodyFont,
+    instructionsFont: validFonts.has(raw.instructionsFont as CoverTextFont)
+      ? (raw.instructionsFont as CoverTextFont)
+      : base.instructionsFont,
+    titleSizePt: clampNumber(raw.titleSizePt, 10, 24, base.titleSizePt),
+    subtitleSizePt: clampNumber(raw.subtitleSizePt, 7, 14, base.subtitleSizePt),
+    instructionsSizePt: clampNumber(raw.instructionsSizePt, 7, 13, base.instructionsSizePt),
+
+    columnsMode: validCols.has(raw.columnsMode as BubbleSheetColumnsMode)
+      ? (raw.columnsMode as BubbleSheetColumnsMode)
+      : base.columnsMode,
+    bubbleScale: clampNumber(raw.bubbleScale, 0.65, 1, base.bubbleScale),
+    bubbleStrokeWidthMm: clampNumber(raw.bubbleStrokeWidthMm, 0.15, 0.6, base.bubbleStrokeWidthMm),
+    rowHeightMaxMm: clampNumber(raw.rowHeightMaxMm, 4.5, 12, base.rowHeightMaxMm),
+    bubbleShape: validShapes.has(raw.bubbleShape as BubbleSheetShape)
+      ? (raw.bubbleShape as BubbleSheetShape)
+      : base.bubbleShape,
+    headerAlignment: validHeaderAligns.has(raw.headerAlignment as BubbleSheetHeaderAlign)
+      ? (raw.headerAlignment as BubbleSheetHeaderAlign)
+      : base.headerAlignment,
+  };
+}
+
 export function createDefaultPdfDesign(): PdfDesignConfig {
   return {
     includeCover: true,
@@ -238,6 +383,8 @@ export function createDefaultPdfDesign(): PdfDesignConfig {
     questionGapMm: 9,
     optionsGapMm: 5,
     optionsColumns: 2,
+
+    bubbleSheet: createDefaultBubbleSheetDesign(),
   };
 }
 
@@ -323,6 +470,8 @@ export function normalizePdfDesign(raw?: Partial<PdfDesignConfig> | null): PdfDe
     questionGapMm: clampNumber(raw.questionGapMm, 4, 16, base.questionGapMm),
     optionsGapMm: clampNumber(raw.optionsGapMm, 2, 12, base.optionsGapMm),
     optionsColumns: raw.optionsColumns === 1 ? 1 : 2,
+
+    bubbleSheet: normalizeBubbleSheetDesign(raw.bubbleSheet),
   };
 }
 

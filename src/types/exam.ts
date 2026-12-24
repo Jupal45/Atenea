@@ -367,6 +367,69 @@ export type PdfMathFont = 'serif' | 'sans' | 'mono';
 
 export type PdfSealColorMode = 'auto' | 'exam' | 'custom';
 
+export type BubbleSheetShape = 'circle' | 'rounded' | 'square';
+export type BubbleSheetColumnsMode = 'auto' | 1 | 2 | 3 | 4 | 5;
+export type BubbleSheetHeaderAlign = 'left' | 'center';
+
+export interface BubbleSheetDesignConfig {
+  // Custom texts
+  title: string;
+  keyTitle: string;
+  subtitle: string;
+  idBoxLabel: string;
+  footerLabel: string;
+
+  // Visibility toggles
+  showSubtitle: boolean;
+  showIdBox: boolean;
+  showStudentBox: boolean;
+  showStudentName: boolean;
+  showStudentMatricula: boolean;
+  showStudentGroup: boolean;
+  showStudentDate: boolean;
+  showStudentSignature: boolean;
+  showExampleRow: boolean;
+  showInstructions: boolean;
+  showHeaderDivider: boolean;
+  showGridHeader: boolean;
+  showZebraStripes: boolean;
+  showRowDividers: boolean;
+  showBubbleLetters: boolean;
+  showFiducials: boolean;
+  showFooter: boolean;
+  showPageNumber: boolean;
+
+  // Colors
+  titleColor: string;
+  textColor: string;
+  secondaryTextColor: string;
+  borderColor: string;
+  dividerColor: string;
+  headerBgColor: string;
+  zebraBgColor: string;
+  bubbleStrokeColor: string;
+  bubbleLetterColor: string;
+  filledBubbleColor: string;
+  idBoxBgColor: string;
+  idBoxBorderColor: string;
+
+  // Typography & sizes
+  titleFont: CoverTextFont;
+  bodyFont: CoverTextFont;
+  instructionsFont: CoverTextFont;
+  titleSizePt: number;
+  subtitleSizePt: number;
+  instructionsSizePt: number;
+
+  // Grid & bubble geometry (synced with OMR layout)
+  columnsMode: BubbleSheetColumnsMode;
+  bubbleScale: number;
+  bubbleStrokeWidthMm: number;
+  rowHeightMaxMm: number;
+  bubbleShape: BubbleSheetShape;
+  headerAlignment: BubbleSheetHeaderAlign;
+}
+
 export interface PdfDesignConfig {
   // Visibility toggles ("qué aparece y qué no")
   includeCover: boolean;
@@ -411,6 +474,9 @@ export interface PdfDesignConfig {
   questionGapMm: number;
   optionsGapMm: number;
   optionsColumns: 1 | 2;
+
+  // Full customization for the answer sheet (Page 2 / OMR)
+  bubbleSheet?: BubbleSheetDesignConfig;
 }
 
 export interface ExportSettings {

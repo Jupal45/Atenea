@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   computeDiscreetSealGeometry,
+  createDefaultBubbleSheetDesign,
   createDefaultPdfDesign,
   deriveSealColorFromCode,
   getPdfPageStructure,
   hexToRgb,
   mathFontToPdfFamily,
+  normalizeBubbleSheetDesign,
   normalizeHexColor,
   normalizePdfDesign,
   PDF_COLOR_PRESETS,
@@ -157,4 +159,53 @@ test('computeDiscreetSealGeometry produces a discreet upper-middle right-edge ar
   assert.equal(geom.p0.x, pageW);
   assert.equal(geom.p2.x, pageW);
   assert.ok(geom.p1.x < pageW && geom.p1.x > pageW - geom.r);
+});
+
+test('createDefaultBubbleSheetDesign and normalizeBubbleSheetDesign validate and clamp all options', () => {
+  const d = createDefaultBubbleSheetDesign();
+  assert.equal(d.title, 'Hoja de respuestas');
+  assert.equal(d.idBoxLabel, 'CÓDIGO ID');
+  assert.equal(d.bubbleShape, 'circle');
+  assert.equal(d.columnsMode, 'auto');
+  assert.equal(d.showIdBox, true);
+  assert.equal(d.showStudentDate, false);
+  assert.equal(d.showStudentSignature, true);
+
+  const normalized = normalizeBubbleSheetDesign({
+    title: 'Respuestas Final',
+    idBoxLabel: 'ID EXAMEN',
+    titleFont: 'serifa',
+    instructionsFont: 'invalid-font' as never,
+    titleSizePt: 40,
+    subtitleSizePt: 3,
+    instructionsSizePt: 20,
+    bubbleScale: 2,
+    bubbleStrokeWidthMm: 0.05,
+    rowHeightMaxMm: 99,
+    bubbleShape: 'rounded',
+    columnsMode: 3,
+    headerAlignment: 'center',
+    filledBubbleColor: '#1d3557',
+    headerBgColor: 'bad',
+  });
+
+  assert.equal(normalized.title, 'Respuestas Final');
+  assert.equal(normalized.idBoxLabel, 'ID EXAMEN');
+  assert.equal(normalized.titleFont, 'serifa');
+  assert.equal(normalized.instructionsFont, 'serif');
+  assert.equal(normalized.titleSizePt, 24);
+  assert.equal(normalized.subtitleSizePt, 7);
+  assert.equal(normalized.instructionsSizePt, 13);
+  assert.equal(normalized.bubbleScale, 1);
+  assert.equal(normalized.bubbleStrokeWidthMm, 0.15);
+  assert.equal(normalized.rowHeightMaxMm, 12);
+  assert.equal(normalized.bubbleShape, 'rounded');
+  assert.equal(normalized.columnsMode, 3);
+  assert.equal(normalized.headerAlignment, 'center');
+  assert.equal(normalized.filledBubbleColor, '#1D3557');
+  assert.equal(normalized.headerBgColor, '#F4F4F5');
+
+  const pdfD = normalizePdfDesign({ bubbleSheet: normalized });
+  assert.equal(pdfD.bubbleSheet?.bubbleShape, 'rounded');
+  assert.equal(pdfD.bubbleSheet?.columnsMode, 3);
 });
